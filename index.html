@@ -5980,14 +5980,18 @@ function paperPromoExactPct(rows, remainderCents) {
 // שלם אינו נותן את הסכום הזה (22% = 15.52, 45% = 15.88). עד 167 נכתב על שניהם "אחוז ההנחה לא ידוע מהתעודה".
 // האחוז המשותף מחושב רק כשכל שורה בכוכבית שאין לה מבצע במערכת נכנסת לחשבון: שורה כזאת שנשארה בחוץ (מוצר שלא זוהה, מחיר מודפס
 // שאינו מחיר המאגר) יכולה להחזיק חלק מאותה הנחה, ואז "אחוז אחד על כל השאר" אינו ההסבר של כל הכוכביות.
+// שורה שנכנסת לחשבון: בכוכבית, למוצר אין מבצע בתוקף, המוצר זוהה, המחיר המודפס הוא מחיר המאגר, והמספרים נקראו
+function paperPromoRowEligible(r) {
+  return !!(r && r.printedPromo && !r.hasActivePromo && r.productId && r.basePriceCheckable && r.printedVsCatalog && !r.printedVsCatalog.off
+    && priceAuditNumber(r.quantity) > 0 && priceAuditNumber(r.originalUnitPrice) > 0 && priceAuditNumber(r.catalogBasePrice) > 0);
+}
 function paperPromoDocMissing(rows, remainderCents) {
   if (!(remainderCents > 0)) return [];
   const byProduct = new Map();
   let outside = 0;
   (rows || []).forEach(r => {
     if (!r || !r.printedPromo || r.hasActivePromo) return;
-    if (!r.productId || !r.basePriceCheckable || !r.printedVsCatalog || r.printedVsCatalog.off
-        || !(priceAuditNumber(r.quantity) > 0) || !(priceAuditNumber(r.originalUnitPrice) > 0) || !(priceAuditNumber(r.catalogBasePrice) > 0)) { outside++; return; }
+    if (!paperPromoRowEligible(r)) { outside++; return; }
     const key = String(r.productId);
     if (!byProduct.has(key)) byProduct.set(key, []);
     byProduct.get(key).push(r);
@@ -6008,37 +6012,46 @@ function paperPromoDocMissing(rows, remainderCents) {
 // כמה תעודות (docs: [{ d — רשומת התעודה מבדיקת המחירים, rows — השורות שלה }]) → אחד לכל מוצר:
 // { productId, name, pct (או null כשאינו ידוע), base, charged, qty, saving, day, lastDay }. מוצר בשתי תעודות — האחוז ידוע רק כששתיהן מסכימות.
 // saving — ההנחה של המוצר עצמו (כשהאחוז ידוע). v168: מוצר שהאחוז שלו חושב יחד עם מוצרים אחרים מקבל גם basket — המוצרים האלה
-// (הוא ביניהם, בסדר התעודה; רק מי שנשאר באותו אחוז), total — ההנחה של כולם יחד, ו-alts. keep (לא חובה) מסנן לפני שהסל נבנה.
+// (הוא ביניהם, בסדר התעודה), total — ההנחה של כולם יחד, ו-alts. keep (לא חובה) מסנן לפני שהסל נבנה.
+// בכמה תעודות: מוצרים שאחוז אחד חושב עליהם יחד, באיזו תעודה שהיא, הם סל אחד (גם דרך מוצר משותף — א+ב בתעודה אחת וב+ג בשנייה:
+// סל אחד, א+ב+ג), כך שמכל מוצר בסל נפתח אותו מבצע. הסל מתקבל רק כשכל המוצרים שבו יצאו באותו אחוז; אחרת האחוז של כולם לא ידוע.
 function paperPromoMerge(docs, keep) {
-  const byProduct = new Map();
+  const byProduct = new Map(), link = new Map(), alts = new Map();
+  const root = id => { let r = id; while (link.get(r) !== r) r = link.get(r); return r; };
+  const join = ids => ids.forEach(id => { if (!link.has(id)) link.set(id, id); const a = root(ids[0]), b = root(id); if (a !== b) link.set(b, a); });
   docs.forEach(({ d, rows }) => {
     const remainderCents = aiMoneyCents(d.summaryRemainder) || 0;
     paperPromoDocMissing(rows, remainderCents).forEach(g => {
       const first = g.rows[0], key = String(first.productId);
       if (!byProduct.has(key)) byProduct.set(key, { productId: first.productId, name: first.name || '', base: priceAuditNumber(first.catalogBasePrice), parts: [] });
-      byProduct.get(key).parts.push({ pct: g.pct, qty: g.rows.reduce((n, r) => n + priceAuditNumber(r.quantity), 0), saving: g.pct != null ? paperPromoRowsCents(g.rows, g.pct) / 100 : 0, day: first.date || d.date || null, shared: g.shared });
+      byProduct.get(key).parts.push({ pct: g.pct, qty: g.rows.reduce((n, r) => n + priceAuditNumber(r.quantity), 0), saving: g.pct != null ? paperPromoRowsCents(g.rows, g.pct) / 100 : 0, day: first.date || d.date || null });
+      if (!g.shared) return;
+      join(g.shared.ids);
+      const own = alts.get(key) || [];
+      g.shared.alts.forEach(a => { if (!own.some(o => String(o.productId) === String(a.productId) && o.pct === a.pct)) own.push(a); });
+      alts.set(key, own);
     });
   });
-  const mates = new Map(), alts = new Map();
+  const group = id => link.has(String(id)) ? root(String(id)) : null;
   let list = Array.from(byProduct.values()).map(x => {
     const pct = x.parts.every(p => p.pct != null && p.pct === x.parts[0].pct) ? x.parts[0].pct : null;
     const days = x.parts.map(p => p.day).filter(Boolean).sort(), day = days[0] || activeReceiptDate();
-    const shared = x.parts.map(p => p.shared).filter(Boolean);
-    if (pct != null && shared.length) {
-      mates.set(String(x.productId), new Set(shared.reduce((ids, s) => ids.concat(s.ids), [])));
-      alts.set(String(x.productId), shared.reduce((out, s) => out.concat(s.alts.filter(a => !out.some(o => String(o.productId) === String(a.productId) && o.pct === a.pct))), []));
-    }
     return { productId: x.productId, name: x.name, pct, base: x.base, charged: pct != null ? discountedUnitPrice(x.base, pct) : null,
       qty: x.parts.reduce((n, p) => n + p.qty, 0), saving: pct != null ? r2(x.parts.reduce((n, p) => n + p.saving, 0)) : null, day, lastDay: days[days.length - 1] || day };
   });
+  // סל שהמוצרים שבו לא יצאו באותו אחוז (בכל התעודות) — ההנחה המשותפת שעליה נשען לא מתקיימת, והאחוז של כולם לא ידוע
+  const agreed = new Map();
+  list.forEach(x => { const c = group(x.productId); if (c != null) agreed.set(c, agreed.has(c) && agreed.get(c) !== x.pct ? null : x.pct); });
+  list.forEach(x => { const c = group(x.productId); if (c != null && agreed.get(c) == null) { x.pct = null; x.charged = null; x.saving = null; } });
   if (keep) list = list.filter(keep);
   list.forEach(x => {
-    const with_ = mates.get(String(x.productId));
-    const basket = with_ ? list.filter(y => y === x || (with_.has(String(y.productId)) && y.pct === x.pct)) : [];
+    const c = group(x.productId);
+    if (c == null || x.pct == null) return;
+    const basket = list.filter(y => group(y.productId) === c);
     if (basket.length < 2) return;
     x.basket = basket.map(y => ({ productId: y.productId, name: y.name, base: y.base, qty: y.qty, saving: y.saving, day: y.day, lastDay: y.lastDay }));
     x.total = r2(basket.reduce((n, y) => n + y.saving, 0));
-    x.alts = alts.get(String(x.productId)) || [];
+    x.alts = basket.reduce((out, y) => out.concat((alts.get(String(y.productId)) || []).filter(a => !out.some(o => String(o.productId) === String(a.productId) && o.pct === a.pct))), []);
   });
   return list;
 }
@@ -13249,25 +13262,32 @@ function receiptPriceSummaryHelpHtml(a, withActions) {
     const which = p.one(p.unidentified.length, 'השורה', '{n} השורות');
     // v168: האחוז שהתעודה עצמה נותנת (receiptPaperPromos) נאמר כאן — עד 167 הכרטיס ביקש "בדוק את אחוז ההנחה" גם כשהוא היה ידוע.
     // offers — אחד לכל מבצע שאפשר לפתוח מכאן: מוצר אחד, או כמה מוצרים שהאחוז חושב עליהם יחד.
-    const paperOf = r => { const x = paperPromos.get(String(r.productId)); return x && x.pct != null ? x : null; };
+    // רק שורה שנכנסה לחשבון האחוז (paperPromoRowEligible): שורה בכוכבית שהמחיר המודפס בה אינו מחיר המאגר נשארת עם הנוסח הקודם
+    const paperOf = r => { const x = paperPromoRowEligible(r) ? paperPromos.get(String(r.productId)) : null; return x && x.pct != null ? x : null; };
     const offers = [];
     p.missingPromos.forEach(r => {
       const x = paperOf(r); if (!x) return;
       const members = paperPromoMembers(x), key = members.map(m => String(m.productId)).sort().join('|');
-      // הסכום — של התעודה הזאת (מוצר בשתי תעודות: לכל אחת החלק שלה)
-      if (!offers.some(o => o.key === key)) offers.push({ key, info: x, members,
-        total: paperPromoRowsCents(p.missingPromos.filter(row => members.some(m => String(m.productId) === String(row.productId))), x.pct) / 100 });
+      if (offers.some(o => o.key === key)) return;
+      // מה שבתעודה הזאת: השורות שנכנסו לחשבון האחוז (paperPromoRowEligible) של מוצרי המבצע, ומכמה מוצרים הן (בכמה תעודות — לכל
+      // אחת החלק שלה; מבצע של כמה מוצרים יכול לכלול גם מוצר שנמצא רק בתעודה אחרת)
+      const here = p.rows.filter(row => paperPromoRowEligible(row) && members.some(m => String(m.productId) === String(row.productId)));
+      const hereIds = here.map(row => String(row.productId)).filter((id, i, all) => all.indexOf(id) === i);
+      offers.push({ key, info: x, members, hereCount: hereIds.length, total: paperPromoRowsCents(here, x.pct) / 100 });
     });
-    const offerWho = o => o.members.length > 1 ? o.members.length + ' המוצרים' : '"' + htmlEscape(o.info.name) + '"';
+    const offerWho = o => o.hereCount > 1 ? o.hereCount + ' המוצרים שאין להם מבצע' : '"' + htmlEscape(o.info.name) + '"';
     const allOffered = p.missingPromos.length > 0 && p.missingPromos.every(paperOf);
+    // שמות המוצרים פעם אחת (מוצר על פני כמה שורות — שם אחד)
+    const promoNames = rows => names(rows.filter((r, i, all) => all.findIndex(o => String(o.productId) === String(r.productId)) === i));
+    const productCount = p.missingPromos.map(r => String(r.productId)).filter((id, i, all) => all.indexOf(id) === i).length;
     const todo = [];
     if (p.unidentified.length) todo.push(withActions
       ? 'בחר את המוצר של ' + which + ' בכרטיס הסגול שמעל הבדיקה. ' + (p.identifyCompletes ? 'אחרי הבחירה הבדיקה תושלם לבד.' : 'אחרי הבחירה הבדיקה תתעדכן.')
       : 'חזור למסך הקליטה ובחר את המוצר של ' + which + ' בכרטיס הסגול שמעל הבדיקה.');
     if (p.missingPromos.length) todo.push(allOffered
-      ? 'פתח את המבצע של ' + names(p.missingPromos) + ' — ' + offers.map(o => paperPromoPctText(o.info.pct) + '%').filter((t, i, all) => all.indexOf(t) === i).join(' / ') + ', כמו שחושב מהתעודה (הכפתור למטה).' +
-        (withActions ? (p.missingPromos.length > 1 ? ' המוצרים שייכים' : ' המוצר שייך') + ' למבצע שכבר קיים? "שייך למבצע קיים".' : '')
-      : 'הגדר את המבצע של ' + names(p.missingPromos) + ' — שייך למבצע קיים או פתח מבצע חדש (למטה).');
+      ? 'פתח את המבצע של ' + promoNames(p.missingPromos) + ' — ' + offers.map(o => paperPromoPctText(o.info.pct) + '%').filter((t, i, all) => all.indexOf(t) === i).join(' / ') + ', כמו שחושב מהתעודה (הכפתור למטה).' +
+        (withActions ? (productCount > 1 ? ' המוצרים שייכים' : ' המוצר שייך') + ' למבצע שכבר קיים? "שייך למבצע קיים".' : '')
+      : 'הגדר את המבצע של ' + promoNames(p.missingPromos) + ' — שייך למבצע קיים או פתח מבצע חדש (למטה).');
     if (!todo.length && p.otherBlockers.length) todo.push('אין כאן מה לעשות עכשיו: את ההנחה בתעודה הזאת אי אפשר לשייך למוצרים אוטומטית. המחירים שכן נבדקו נשארים בתוקף, ואפשר להמשיך בקליטה.');
     if (!todo.length) todo.push('בדוק מול דף המבצעים איזה מבצע ירד בתעודה, ועדכן את המבצעים במאגר אם צריך. ' + htmlEscape(d.summaryStatus));
     return '<div data-price-summary-help class="rounded-xl bg-amber-50 border border-amber-200 p-3 mt-3">' +
@@ -13285,7 +13305,7 @@ function receiptPriceSummaryHelpHtml(a, withActions) {
       receiptBlockerLinesHtml(p.otherBlockers, p.rows.length, d.index) +
       line('הנחת המבצעים בתעודה: <b>' + money(d.summaryDiscount) + '</b> · מבצעים שנמצאו במאגר לשורות התעודה: <b>' + money(d.knownSummaryDiscount) + '</b>. ' + explained) +
       offers.map(o => line('<span data-paper-pct="' + htmlEscape(o.info.productId) + '">האחוז חושב מהתעודה: <b>' + paperPromoPctText(o.info.pct) + '%</b> על ' + offerWho(o) +
-        (o.members.length > 1 ? ' שאין להם מבצע' : '') + ' נותן בדיוק ' + money(o.total) + ' — לאגורה.</span>')).join('') +
+        ' נותן בדיוק ' + money(o.total) + ' — לאגורה.</span>')).join('') +
       head('מה לעשות?') + todo.map(line).join('') +
       (withActions ? offers.map(o => '<button type="button" data-role="paper-promo-open" data-id="' + htmlEscape(o.info.productId) + '" class="btn-tap w-full min-h-[44px] mt-2 rounded-xl bg-rose-600 text-white font-black text-sm">' +
         '<i class="fa-solid fa-plus" aria-hidden="true"></i> פתח מבצע ' + paperPromoPctText(o.info.pct) + '% ל' + (o.members.length > 1 ? '-' + o.members.length + ' המוצרים' : htmlEscape(o.info.name)) + '</button>').join('') : '') +
@@ -15582,13 +15602,33 @@ function aiFindingsClosure(evaluation, findings) {
 // מועמדים — עמק סמי 7% וגלבוע 13%. מה שהכריע הוא בדיקה הפוכה ומדויקת
 // לאגורה: 9 × 19.60 × 7% = 12.35 בדיוק, בעוד 9 × 10.55 × 13% = 12.34.
 // אגורה אחת מפרידה בין הצעה נכונה להצעה שגויה לגמרי, ולכן אין כאן סבילות.
-// v168: כמה מוצרים שסומנו בכוכבית ואין להם מבצע — כשאחוז אחד על כולם משחזר את השארית לאגורה, הם החסרים, כולם באותו אחוז
-// (products), וזה קודם להצבעה על מוצר יחיד. אותו כלל ואותו סדר כמו על שורות המוצרים (paperPromoDocMissing), כדי שמסך ההשוואה
-// והרשימה שורה-שורה יאמרו אותו אחוז. בתעודה של 1.12.2026: משקה שיבולת שועל 8 ו-4 יח׳ ב-₪8.82, שארית ₪15.87 — 15% על שניהם.
-// האחוז המשותף — רק כשכל שורות התעודה שויכו למוצר (complete) וכל מוצר כזה חויב במחיר המאגר, כמו שם.
-function aiDetectCatalogPromoGap(residualCents, aggregates, day, complete) {
+// v168: הסלים שבדיקת המחירים מצאה בקליטה שעל המסך (receiptPaperPromos — מוצרים בכוכבית שאחוז אחד על כולם נותן את ההנחה). רק כשמה
+// שהמנוע בודק הוא הקריאה שעל המסך: בדיקת המחירים קוראת את aiScanResponse. בדיקת מחירים שעוד לא מוכנה (הקריאה רצה) — אין סלים.
+function aiPaperPromoBaskets(payload) {
+  if (!payload || payload !== aiScanResponse) return null;
+  return receiptPaperPromos().filter(x => x && x.pct != null && Array.isArray(x.basket) && x.basket.length > 1);
+}
+// v168: כמה מוצרים שסומנו בכוכבית ואין להם מבצע, שאחוז אחד על כולם משחזר את ההנחה — המנוע אינו מחשב את זה בעצמו: הוא מקבל
+// את הסלים שבדיקת המחירים מצאה (baskets — aiPaperPromoBaskets, מתוך receiptPaperPromos), כדי שמסך ההשוואה לעולם לא יאמר אחוז אחר
+// מהרשימה שורה-שורה ומבדיקת המחירים. המצרפים כאן (aggregates) סוכמים כל שורה של המוצר — עם כוכבית ובלי, בכל התעודות — ומעוגלים
+// פעם אחת למוצר, ובדיקת המחירים עובדת שורה-שורה, על השורות שבכוכבית בלבד, כמו שתנובה מדפיסה. (בגרסה הראשונה של 168 המנוע חישב
+// לבד, ומוצר שהופיע גם בשורה בלי כוכבית קיבל כאן 15% כשבתעודה ירדו 30% על השורות שבכוכבית.)
+// סל אחד שההנחה שלו היא בדיוק השארית — הממצא הוא הסל (products), באחוז שלו. יש סלים אבל לא כך — אין ממצא, וגם לא ניחוש של
+// מוצר יחיד שעלול לסתור את בדיקת המחירים; ההודעה הכללית נשארת, והכרטיס של בדיקת המחירים אומר מה לפתוח. בלי סלים — בדיוק כמו קודם.
+function aiDetectCatalogPromoGap(residualCents, aggregates, day, baskets) {
   if (!(residualCents > 0) || !(aggregates instanceof Map)) return null;
-  const candidates = [], starredOpen = [];
+  if (Array.isArray(baskets) && baskets.length) {
+    const first = baskets[0], ids = first.basket.map(b => String(b.productId));
+    const one = baskets.every(x => x.pct === first.pct && ids.indexOf(String(x.productId)) !== -1 && x.basket.length === ids.length)
+      && ids.every(id => baskets.some(x => String(x.productId) === id));
+    if (!one || aiMoneyCents(first.total) !== residualCents) return null;
+    const products = first.basket.map(b => ({ productId: b.productId, name: b.name || '', qty: b.qty, unitPrice: r2(b.base), amount: b.saving }));
+    const names = products.map(x => x.name).join(' · ');
+    return { productId: products[0].productId, name: names, pct: first.pct, qty: products.reduce((n, x) => n + x.qty, 0),
+      unitPrice: products.reduce((max, x) => Math.max(max, x.unitPrice), 0), amount: residualCents / 100, starred: true, products,
+      text: 'חסר מבצע במאגר: ' + names + ' — ' + first.pct + '% (₪' + fmtMoney(residualCents / 100) + ')' };
+  }
+  const candidates = [];
   aggregates.forEach(entry => {
     const product = entry && entry.product;
     if (!product) return;
@@ -15597,7 +15637,6 @@ function aiDetectCatalogPromoGap(residualCents, aggregates, day, complete) {
     const qty = Number(entry.qty) || 0;
     const unit = Number(entry.paperUnitPrice) || 0;
     if (!(qty > 0 && unit > 0)) return;
-    if (Array.isArray(entry.promotionTexts) && entry.promotionTexts.length > 0) starredOpen.push({ product, qty, unit });
     const gross = qty * unit;
     const pct = Math.round(residualCents / (gross * 100) * 100);
     if (!(pct > 0 && pct <= 50)) return;
@@ -15609,17 +15648,6 @@ function aiDetectCatalogPromoGap(residualCents, aggregates, day, complete) {
       text: 'חסר מבצע במאגר: ' + (product.name || '') + ' — ' + pct + '% (₪' + fmtMoney(residualCents / 100) + ')'
     });
   });
-  if (complete && starredOpen.length > 1 && starredOpen.every(x => Math.abs(x.unit - (Number(x.product.price) || 0)) <= PRICE_AUDIT_UNIT_TOLERANCE)) {
-    const pct = paperPromoExactPct(starredOpen.map(x => ({ quantity: x.qty, originalUnitPrice: x.unit })), residualCents);
-    if (pct != null) {
-      const products = starredOpen.map(x => ({ productId: x.product.id, name: x.product.name || '', qty: x.qty, unitPrice: r2(x.unit),
-        amount: paperPromoRowsCents([{ quantity: x.qty, originalUnitPrice: x.unit }], pct) / 100 }));
-      const names = products.map(x => x.name).join(' · ');
-      return { productId: products[0].productId, name: names, pct: pct, qty: products.reduce((n, x) => n + x.qty, 0), unitPrice: products.reduce((max, x) => Math.max(max, x.unitPrice), 0),
-        amount: residualCents / 100, starred: true, products: products,
-        text: 'חסר מבצע במאגר: ' + names + ' — ' + pct + '% (₪' + fmtMoney(residualCents / 100) + ')' };
-    }
-  }
   if (!candidates.length) return null;
   // כוכבית על שורת הנייר היא ראיה מחזקת: תנובה מסמנת בה שורת מבצע. היא
   // מכריעה רק כשהיא מצביעה על מועמד יחיד — לעולם לא במקום בדיקת האגורה.
@@ -16068,7 +16096,7 @@ function aiEvaluateInvoiceScan(payload) {
       return rows > 0 && Math.abs(cents) <= rows ? { cents, rows } : null;
     };
     const catalogPromoGap = (verifiedDocumentDiscountCents > 0 && promoResidualCents > 0)
-      ? aiDetectCatalogPromoGap(promoResidualCents, aggregates, day, allRowsMapped && unusableRows === 0) : null;
+      ? aiDetectCatalogPromoGap(promoResidualCents, aggregates, day, aiPaperPromoBaskets(payload)) : null;
     // v113: ההנחה המודפסת מכסה רק חלק מהמבצעים. עד כאן סומנו כל המבצעים
     // "לא מופיע אצל הספק" — גם אלה שירדו — והכסף לא נסגר ("צפוי 183.87,
     // נמצא 215.62"), והתעודה ננעלה. כאן מפרקים את ההנחה להרכב המבצעים שלה,

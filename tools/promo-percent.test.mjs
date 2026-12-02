@@ -47,8 +47,8 @@ const OAT_PROMO = { id: 'p-oat-dec', name: 'משקה 15% · ₪8.82', pct: 15, p
 const r2 = n => Math.round(n * 100) / 100;
 // תעודה כמו שתנובה מדפיסה: כל שורה במחיר מלא, כוכבית ליד שורת מבצע, וכל ההנחות בשורת הסיכום (discount). spec: [מוצר, כמות, כוכבית, מחיר].
 function paper(spec, discount, { number = '561011706', date = '2026-12-01', catalog = products } = {}) {
-  const rows = spec.map(([id, q, star = false, unit], i) => { const p = catalog.find(x => x.id === id), price = unit == null ? p.price : unit;
-    return { section: 'items', sourcePage: 1, lineNumber: i + 1, code: p.code, description: p.name, quantity: q, unitPriceExVat: price, lineTotalExVat: r2(q * price), promoStar: !!star, confidence: .95 }; });
+  const rows = spec.map(([id, q, star = false, unit, code], i) => { const p = catalog.find(x => x.id === id), price = unit == null ? p.price : unit;
+    return { section: 'items', sourcePage: 1, lineNumber: i + 1, code: code || p.code, description: p.name, quantity: q, unitPriceExVat: price, lineTotalExVat: r2(q * price), promoStar: !!star, confidence: .95 }; });
   const gross = r2(rows.reduce((n, r) => n + r.lineTotalExVat, 0));
   return { noteIndex: 0, docType: 'invoice', docNumber: number, docDate: date, pageCount: 1, vatPct: 18, rows, confidence: .95,
     itemsSectionTotalExVat: gross, itemsPrintedLines: spec.length, promoDiscountExVat: discount, documentDiscountExVat: discount, subtotalExVat: r2(gross - discount), netToChargeExVat: r2(gross - discount), warnings: [] };
@@ -380,12 +380,20 @@ test('6. מה קודם למה: אחוז אחד על כל המוצרים שבכו
   assert.deepEqual(rule([eligible('hazel', 4, 8.82), unknownRow], 529), [['hazel', 15]]);
   // שורה בכוכבית שלמוצר שלה כבר יש מבצע במערכת, ושורה בלי כוכבית — אינן מפריעות לחשבון
   assert.deepEqual(rule([...two, { ...eligible('cottage', 18, 4.6), hasActivePromo: true }, { ...eligible('milk', 112, 5.36), printedPromo: false }], 1587), [['oat', 15], ['hazel', 15]]);
-  // מסך ההשוואה — אותו תנאי: האחוז המשותף רק כשכל שורות התעודה שויכו למוצר, וכל מוצר בכוכבית חויב במחיר המאגר
-  const engine = (cents, complete, hazelUnit) => json(huge, `(() => { const item = (id, qty, unit) => ({ product: products.find(p => p.id === id), qty, paperUnitPrice: unit, promotionTexts: ['*'] });
-    const g = aiDetectCatalogPromoGap(${cents}, new Map([['oat', item('oat', 8, 8.82)], ['hazel', item('hazel', 4, ${hazelUnit})]]), '2026-12-01', ${complete}); return g && [g.pct, (g.products || []).map(x => x.productId).join('+')]; })()`);
-  assert.deepEqual(engine(1587, true, 8.82), [15, 'oat+hazel']);
-  assert.equal(engine(1587, false, 8.82), null, 'שורה שלא שויכה למוצר');
-  assert.equal(engine(1604, true, 9.1), null, '8 × 8.82 × 15% + 4 × 9.10 × 15% = 16.04 — אבל 9.10 אינו מחיר המאגר');
+  // מסך ההשוואה אינו מחשב את האחוז המשותף בעצמו: הוא מקבל את הסלים של בדיקת המחירים (aiPaperPromoBaskets). סל אחד שההנחה שלו
+  // היא בדיוק השארית — הממצא; יש סל אבל לא כך — אין ממצא (וגם לא ניחוש של מוצר יחיד, שעלול לסתור את בדיקת המחירים); בלי סלים — כמו 167
+  const engine = (cents, baskets) => json(huge, `(() => { const item = (id, qty) => ({ product: products.find(p => p.id === id), qty, paperUnitPrice: 8.82, promotionTexts: ['*'] });
+    const g = aiDetectCatalogPromoGap(${cents}, new Map([['oat', item('oat', 8)], ['hazel', item('hazel', 4)]]), '2026-12-01', ${JSON.stringify(baskets)});
+    return g && [g.productId, g.pct, g.amount, (g.products || []).map(x => x.productId + ':' + x.amount).join('+')]; })()`);
+  const member = (productId, qty, saving) => ({ productId, name: productId, base: 8.82, qty, saving, day: '2026-12-01', lastDay: '2026-12-01' });
+  const basket20 = [member('oat', 8, 14.11), member('hazel', 4, 7.06)];
+  const baskets20 = basket20.map(m => ({ productId: m.productId, pct: 20, basket: basket20, total: 21.17 }));
+  assert.deepEqual(engine(2117, baskets20), ['oat', 20, 21.17, 'oat:14.11+hazel:7.06']);
+  assert.deepEqual(engine(2117, null), ['oat', 30, 21.17, ''], 'בלי סלים — המוצר היחיד, כמו ב-167');
+  assert.deepEqual(engine(2117, []), ['oat', 30, 21.17, '']);
+  assert.equal(engine(2116, baskets20), null, 'הסל אינו השארית: בלי ממצא, וגם לא 30% על מוצר אחד');
+  assert.equal(engine(2117, [baskets20[0]]), null, 'סל שלא כל המוצרים שלו ברשימה');
+  assert.equal(engine(2117, [baskets20[0], { ...baskets20[1], pct: 15 }]), null);
 });
 
 test('7. תעודה שנשמרה פתוחה: "מה לעשות עכשיו" — מבצע אחד על 2 מוצרים; "פתח מבצע" מעביר את שתי השורות למחיר המבצע והתעודה נסגרת; גם תעודה אחרת מאותה תקופה', async () => {
@@ -452,15 +460,18 @@ test('8. שתי תעודות בקליטה אחת: מוצר שבשתיהן מקב
   // המוצר שבשתי התעודות: 12 יח׳, 10.58 + 5.29; המבצע — לשני המוצרים, 21.16 יחד
   assert.deepEqual(paperPromos(r), [['oat', 15, 12, 15.87, 'oat+hazel', 21.16], ['hazel', 15, 4, 5.29, 'oat+hazel', 21.16]]);
   const help = r.run('receiptPriceSummaryHelpHtml(receiptPriceAudit(), true)');
-  assert.deepEqual([...help.matchAll(/<span data-paper-pct="oat">האחוז חושב מהתעודה: <b>15%<\/b> על ([^<]*)<\/span>/g)].map(m => m[1].replace(/&quot;/g, '"')), ['2 המוצרים שאין להם מבצע נותן בדיוק ₪15.87 — לאגורה.', '2 המוצרים שאין להם מבצע נותן בדיוק ₪5.29 — לאגורה.']);
+  // בכל כרטיס — מה שבתעודה שלו: בשנייה רק שיבולת השועל, ₪5.29; והכפתור בשתיהן פותח את אותו מבצע, לשני המוצרים
+  assert.deepEqual([...help.matchAll(/<span data-paper-pct="oat">האחוז חושב מהתעודה: <b>15%<\/b> על ([^<]*)<\/span>/g)].map(m => m[1].replace(/&quot;/g, '"')), ['2 המוצרים שאין להם מבצע נותן בדיוק ₪15.87 — לאגורה.', '"משקה שיבולת שועל 1 ליטר" נותן בדיוק ₪5.29 — לאגורה.']);
+  assert.deepEqual([...help.matchAll(/data-role="paper-promo-open" data-id="([^"]+)"[^>]*><i[^>]*><\/i> ([^<]*)<\/button>/g)].map(m => m[1] + ':' + m[2]), ['oat:פתח מבצע 15% ל-2 המוצרים', 'oat:פתח מבצע 15% ל-2 המוצרים']);
   click(r, { role: 'paper-promo-open', id: 'oat' });
   await sheetClick(r, 'save');
   assert.deepEqual(promoWrites(r).map(w => [w.data.pct, w.data.productIds]), [[15, ['oat', 'hazel']]]);
   assert.deepEqual(json(r, 'receiptPaperPromos()'), []);
   assert.equal(r.run('receiptPriceAudit().complete'), true);
-  // שתי תעודות שאינן מסכימות על המוצר (15% באחת, 10% בשנייה): האחוז שלו לא ידוע, והשני נשאר עם שלו — לבדו
+  // שתי תעודות שאינן מסכימות על המוצר (15% באחת, 10% בשנייה): האחוז שלו לא ידוע — וגם של אגוזי הלוז, כי ה-15% שלו חושב בתעודה
+  // הראשונה בהנחה ששיבולת השועל באותו אחוז, וההנחה הזאת לא מתקיימת (עד הגרסה הראשונה של 168 נכתב עליו 15%)
   const clash = await scan([paper(NOTE, DISCOUNT), paper([['milk', 10], ['oat', 4, true]], 3.53, { number: '561011708' })]);
-  assert.deepEqual(paperPromos(clash), [['oat', null, 12, null, '', null], ['hazel', 15, 4, 5.29, '', null]]);
+  assert.deepEqual(paperPromos(clash), [['oat', null, 12, null, '', null], ['hazel', null, 4, null, '', null]]);
 });
 
 test('9. התקופה של מבצע לכמה מוצרים אינה נכנסת למבצע אחר של אף אחד מהם; ותקופה שחופפת מבצע של אחד מהם — אזהרה', async () => {
@@ -485,6 +496,95 @@ test('9. התקופה של מבצע לכמה מוצרים אינה נכנסת ל
   assert.equal(name([['משקה סויה מועשר 1 ליטר', 7.32], ['משקה שיבולת שועל 1 ליטר', 8.82], ['בולגרית 5% 250 גרם', 18.42]], 15), 'מבצע 15% · 3 מוצרים');
   assert.equal(name([['בולגרית 5% 250 גרם', 18.5], ['בולגרית 16% 250 גרם', 18.5]], 12.5), 'בולגרית 12.5% · ₪18.5');
   assert.equal(name([['', 0], ['  ', 0]], 20), 'מבצע 20% · 2 מוצרים');
+});
+
+// ממצאי הביקורת על הגרסה הראשונה של 168 (לפני המיזוג): מסך ההשוואה חישב את האחוז המשותף בעצמו — על כל השורות של המוצר, עם כוכבית
+// ובלי, בכל התעודות, מעוגל פעם אחת למוצר — ולכן יכול היה לומר אחוז אחר מבדיקת המחירים, ואף לפתוח מבצע באחוז הלא נכון.
+const ean = s12 => { let sum = 0; for (let i = 0; i < 12; i++) sum += Number(s12[i]) * (i % 2 ? 3 : 1); return s12 + ((10 - sum % 10) % 10); };
+const real = (id, name, base12, price) => { const barcode = ean(base12); return { id, name, code: barcode.slice(-8).replace(/^0+/, ''), barcode, price, posPrice: 9.9 }; };
+const CAT2 = [real('milk', 'חלב 3% בקרטון 1 ליטר', '729001000000', 5.36), real('oat', 'משקה שיבולת שועל 1 ליטר', '729002000001', 8.82),
+  real('hazel', 'משקה שיבולת שועל בטעם אגוזי לוז 1 ליטר', '729003000002', 8.82), real('cottage', 'קוטג׳ 5% 250 גרם', '729004000003', 4.6), real('soy', 'משקה סויה מועשר 1 ליטר', '729005000004', 7.32)];
+const engineGaps = r => json(r, `(aiScanEvaluation && aiScanEvaluation.findings || []).filter(f => f.type === 'promo_missing_catalog').map(f => [f.productId, f.pct, f.amount, (f.products || []).map(x => x.productId + ':' + x.qty + ':' + x.amount).join('+')])`);
+const helpPct = r => [...app(r).matchAll(/<span data-paper-pct="[^"]+">(.*?)<\/span>/g)].map(m => strip(m[1]));
+async function reconcile(papers, counts, opts) {
+  const r = await scan(papers, opts);
+  counts.forEach((n, di) => markAll(r, n, di));
+  await finish(r);
+  assert.equal(r.run('currentView'), 'reconcile');
+  return r;
+}
+
+test('11. מסך ההשוואה אומר תמיד את האחוז של בדיקת המחירים — גם כשמוצר מופיע גם בשורה בלי כוכבית, בשתי שורות, בשתי תעודות, או כשקוד נקרא בטעות', async () => {
+  // (א) אותו מוצר גם בשורה בכוכבית וגם בשורה בלי: 30% על השורות שבכוכבית (4 + 4 יח׳) = ₪21.16. בגרסה הראשונה מסך ההשוואה ספר את כל
+  // 8 היחידות של כל מוצר, אמר 15%, והכפתור שלו שאל "פתח מבצע 15%" — ושמר מבצע של 15% לשני המוצרים.
+  for (const papers of [[paper([['milk', 112], ['oat', 4, true], ['oat', 4], ['hazel', 4, true], ['hazel', 4]], 21.16)],
+    [paper([['milk', 10], ['oat', 4, true], ['hazel', 4, true]], 21.16), paper([['milk', 10], ['oat', 4], ['hazel', 4]], 0, { number: '561011707' })]]) {
+    const r = await reconcile(papers, papers.map(p => p.rows.length));
+    assert.deepEqual(paperPromos(r), [['oat', 30, 4, 10.58, 'oat+hazel', 21.16], ['hazel', 30, 4, 10.58, 'oat+hazel', 21.16]]);
+    assert.deepEqual(engineGaps(r), [['oat', 30, 21.16, 'oat:4:10.58+hazel:4:10.58']]);
+    assert.match(app(r), /<button data-role="ai-create-missing-promo" data-id="oat" class="[^"]*"><i class="fa-solid fa-plus ml-1"><\/i>פתח מבצע 30% ל-2 המוצרים וחשב מחדש<\/button>/);
+    assert.deepEqual(helpPct(r), ['האחוז חושב מהתעודה: 30% על 2 המוצרים שאין להם מבצע נותן בדיוק ₪21.16 — לאגורה.']);
+    r.click('ai-create-missing-promo', 'oat');
+    assert.equal(sheetShown(r), true, 'אותו חלון, באותו אחוז — לא שאלת אישור על אחוז אחר');
+    assert.deepEqual(json(r, 'testConfirms'), []);
+    assert.deepEqual([sheet(r).pct, sheet(r).productIds], ['30', ['oat', 'hazel']]);
+    assert.equal(promoWrites(r).length, 0);
+  }
+  // (ב) מוצר בשתי שורות בכוכבית (8 + 4) ואגוזי לוז: 15% לשורה = 10.58 + 5.29 + 5.29 = ₪21.16. בגרסה הראשונה מסך ההשוואה עיגל פעם
+  // אחת למוצר (12 × 8.82 × 15% = 15.88), ואמר שההנחה "אין לה מבצע מתאים" בזמן שבדיקת המחירים אמרה 15%.
+  const lines = await reconcile([paper([['milk', 112], ['oat', 8, true], ['oat', 4, true], ['hazel', 4, true], ['cottage', 18]], 21.16)], [5]);
+  assert.deepEqual(paperPromos(lines), [['oat', 15, 12, 15.87, 'oat+hazel', 21.16], ['hazel', 15, 4, 5.29, 'oat+hazel', 21.16]]);
+  assert.deepEqual(engineGaps(lines), [['oat', 15, 21.16, 'oat:12:15.87+hazel:4:5.29']]);
+  assert.doesNotMatch(json(lines, 'aiScanEvaluation.errors').join(' '), /אין לה מבצע מתאים במאגר/);
+  // (ג) הקוד של אגוזי הלוז נקרא בטעות בספרה אחת ותוקן: לבדיקת המחירים השורה לא זוהתה בוודאות (מחוץ לחשבון), ולכן אין אחוז משותף —
+  // 30% על שיבולת השועל לבדה. בגרסה הראשונה מסך ההשוואה ספר את השורה, ואמר 20% על שניהם. עכשיו שני המסכים — 30% על שיבולת השועל,
+  // כמו ב-167; וכשאף אחוז אינו מתאים (₪15.87) — אף מסך אינו מציע אחוז.
+  const misread = CAT2.find(p => p.id === 'hazel').code.replace(/\d$/, d => String((Number(d) + 5) % 10));
+  const spec = discount => [paper([['milk', 112], ['oat', 8, true], ['hazel', 4, true, null, misread], ['cottage', 18], ['soy', 8]], discount, { catalog: CAT2 })];
+  const repaired = await reconcile(spec(21.17), [5], { catalog: CAT2 });
+  assert.equal(repaired.run('aiScanResponse.scan.documents[0].rows[2].barcodeMatchMethod'), 'tnuva_code_repair');
+  assert.deepEqual(paperPromos(repaired), [['oat', 30, 8, 21.17, '', null]]);
+  assert.deepEqual(engineGaps(repaired), [['oat', 30, 21.17, '']]);
+  repaired.click('ai-create-missing-promo', 'oat');
+  assert.deepEqual([sheetShown(repaired), sheet(repaired).pct, sheet(repaired).productIds], [true, '30', ['oat']]);
+  const unknown = await reconcile(spec(15.87), [5], { catalog: CAT2 });
+  assert.deepEqual(paperPromos(unknown), [['oat', null, 8, null, '', null]]);
+  assert.deepEqual(engineGaps(unknown), []);
+  assert.doesNotMatch(app(unknown), /ai-create-missing-promo|data-paper-pct/);
+  // (ד) שתי תעודות, מוצר אחד בכל אחת (15% כל אחד, כל תעודה לבדה): שני מבצעים נפרדים. בגרסה הראשונה מסך ההשוואה אמר "15% ל-2
+  // המוצרים", והכפתור שלו פתח מבצע לאחד מהם בלבד. עכשיו — כמו ב-167: ההודעה הכללית, ובבדיקת המחירים כפתור לכל אחד.
+  const apart = await reconcile([paper([['milk', 10], ['oat', 8, true]], 10.58), paper([['milk', 10], ['hazel', 4, true]], 5.29, { number: '561011707' })], [2, 2]);
+  assert.deepEqual(paperPromos(apart), [['oat', 15, 8, 10.58, '', null], ['hazel', 15, 4, 5.29, '', null]]);
+  assert.deepEqual(engineGaps(apart), []);
+  assert.deepEqual(helpPct(apart), ['האחוז חושב מהתעודה: 15% על "משקה שיבולת שועל 1 ליטר" נותן בדיוק ₪10.58 — לאגורה.', 'האחוז חושב מהתעודה: 15% על "משקה שיבולת שועל בטעם אגוזי לוז 1 ליטר" נותן בדיוק ₪5.29 — לאגורה.']);
+  // (ה) שתי תעודות שחולקות מוצר: א — שיבולת שועל + אגוזי לוז (₪15.87), ב — אגוזי לוז + שמנת (₪8.29), הכול 15%. סל אחד של שלושתם —
+  // מכל מוצר אותו מבצע, ₪24.16 יחד. בגרסה הראשונה כל מוצר פתח סל אחר (2, 3 או 2 מוצרים), ו"ההנחה שאינה מוסברת" לא הייתה של אף תעודה.
+  const chain = await scan([paper([['milk', 10], ['oat', 8, true], ['hazel', 4, true]], 15.87), paper([['milk', 10], ['hazel', 4, true], ['cream', 10, true]], 8.29, { number: '561011707' })]);
+  assert.deepEqual(paperPromos(chain), [['oat', 15, 8, 10.58, 'oat+hazel+cream', 24.16], ['hazel', 15, 8, 10.58, 'oat+hazel+cream', 24.16], ['cream', 15, 10, 3, 'oat+hazel+cream', 24.16]]);
+  for (const id of ['oat', 'hazel', 'cream']) {
+    click(chain, { role: 'paper-promo-open', id });
+    assert.deepEqual([sheet(chain).productIds, sheet(chain).pct, sheet(chain).name], [['oat', 'hazel', 'cream'], '15', 'מבצע 15% · 3 מוצרים'], id);
+    assert.match(strip(sheetHtml(chain)), /והנחת מבצעים של ₪24\.16 שאינה מוסברת/);
+    await sheetClick(chain, 'cancel');
+  }
+  // בכל כרטיס — מה שבתעודה שלו; והכפתור פותח את המבצע של שלושתם
+  const help = chain.run('receiptPriceSummaryHelpHtml(receiptPriceAudit(), true)');
+  assert.deepEqual([...help.matchAll(/<span data-paper-pct="[^"]+">(.*?)<\/span>/g)].map(m => strip(m[1])), ['האחוז חושב מהתעודה: 15% על 2 המוצרים שאין להם מבצע נותן בדיוק ₪15.87 — לאגורה.', 'האחוז חושב מהתעודה: 15% על 2 המוצרים שאין להם מבצע נותן בדיוק ₪8.29 — לאגורה.']);
+  assert.deepEqual([...help.matchAll(/data-role="paper-promo-open" data-id="[^"]+"[^>]*><i[^>]*><\/i> ([^<]*)<\/button>/g)].map(m => m[1]), ['פתח מבצע 15% ל-3 המוצרים', 'פתח מבצע 15% ל-3 המוצרים']);
+  markAll(chain, 3, 0); markAll(chain, 3, 1); await finish(chain);
+  assert.deepEqual(engineGaps(chain), [['oat', 15, 24.16, 'oat:8:10.58+hazel:8:10.58+cream:10:3']]);
+  chain.click('ai-create-missing-promo', 'oat');
+  assert.deepEqual([sheetShown(chain), sheet(chain).productIds], [true, ['oat', 'hazel', 'cream']]);
+  // אותה שרשרת, כשהתעודה השנייה נותנת לשיבולת השועל אחוז אחר (10% עם השמנת): ההנחה שהאחוז המשותף נשען עליה לא מתקיימת — לא ידוע לאף אחד
+  const broken = await scan([paper([['milk', 10], ['oat', 8, true], ['hazel', 4, true]], 15.87), paper([['milk', 10], ['oat', 4, true], ['cream', 10, true]], 5.53, { number: '561011707' })]);
+  assert.deepEqual(paperPromos(broken).map(x => [x[0], x[1]]), [['oat', null], ['hazel', null], ['cream', null]]);
+  // (ו) הסכום שבכרטיס — רק של השורות שנכנסו לחשבון: שורה בכוכבית שהמחיר המודפס בה אינו מחיר המאגר (9.10) נשארת בחוץ. בגרסה
+  // הראשונה נכתב "15% … נותן בדיוק ₪16.04" כשההנחה שלא הוסברה הייתה ₪10.58.
+  const off = await scan([paper([['milk', 112], ['oat', 8, true], ['oat', 4, true, 9.1], ['cottage', 18]], 10.58)]);
+  const offHelp = strip(off.run('receiptPriceSummaryHelpHtml(receiptPriceAudit(), true)'));
+  assert.match(offHelp, /האחוז חושב מהתעודה: 15% על "משקה שיבולת שועל 1 ליטר" נותן בדיוק ₪10\.58 — לאגורה\./);
+  assert.doesNotMatch(offHelp, /16\.04/);
+  assert.equal((offHelp.match(/לפי התעודה: 15% הנחה/g) || []).length, 1, 'רק על השורה שנכנסה לחשבון');
 });
 
 test('10. הגרסה (168), כולל ההערה ב-service worker', () => {
