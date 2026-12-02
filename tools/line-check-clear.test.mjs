@@ -255,8 +255,8 @@ test('7. הכרטיס שמעל המצלמה — בלי "בטל סימון"; אח
   assert.doesNotMatch(card, /data-line-clear|בטל סימון/);
 });
 
-test('8. הגרסה (167: תיקון ל-166 — הפס אחרי שמירה שלא אושרה, וסגירה ופתיחה), כולל ההערה ב-service worker', () => {
+test('8. הגרסה (168: האחוז מחושב מהתעודה גם לכמה מוצרים בכוכבית), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '167'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 167 — /);
+  assert.match(html, /const APP_VERSION = '168'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 168 — /);
 });
