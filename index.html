@@ -13005,12 +13005,15 @@ function priceAuditSummaryPlan(entries, discount) {
       : 'הנחת הסיכום ' + money(discount) + (members.length === 1 ? ' מכסה בדיוק את שורת המבצע היחידה בתעודה'
         : ' מכסה בדיוק את כל ' + members.length + ' שורות המבצע בתעודה') + '; כל מבצע שויך לשורה שלו' };
 }
-function receiptPriceAudit() {
+// v168: opts.anyState — לחשב גם בזמן שהקריאה מסומנת כרצה או כשהשמירה נכשלה (רק בשביל מסך ההשוואה — aiPaperPromoBaskets: ההערכה
+// שבסוף הפענוח רצה רגע לפני שהדגל של הקריאה יורד). המסכים עצמם קוראים בלי, כמו קודם.
+function receiptPriceAudit(opts) {
   const docs = aiScanResponse && aiScanResponse.scan && aiScanResponse.scan.documents || [];
   const out = { version: 1, supplier: PRICE_AUDIT_SUPPLIER, documents: [], rows: [], complete: false, state: 'empty' };
   if (!docs.length) return out;
-  if (aiScanBusy || receiptPaperScanState === 'running') { out.state = 'running'; return out; }
-  if (receiptPriceSaveFailed || (typeof receiptStorageWarning !== 'undefined' && receiptStorageWarning)) { out.state = 'unsaved'; return out; }
+  const anyState = !!(opts && opts.anyState);
+  if (!anyState && (aiScanBusy || receiptPaperScanState === 'running')) { out.state = 'running'; return out; }
+  if (!anyState && (receiptPriceSaveFailed || (typeof receiptStorageWarning !== 'undefined' && receiptStorageWarning))) { out.state = 'unsaved'; return out; }
   const sources = docs.map(priceAuditSource);
   const hasMissingWarning = (aiScanResponse.scan.warnings || []).some(w => /חסר.*(עמוד|דף)|missing.*page|partial|incomplete/i.test(String(w)));
   const docReasons = docs.map((d, i) => priceAuditIncompleteReason(d, sources[i], aiScanDocuments[d.noteIndex]));
@@ -15603,10 +15606,13 @@ function aiFindingsClosure(evaluation, findings) {
 // לאגורה: 9 × 19.60 × 7% = 12.35 בדיוק, בעוד 9 × 10.55 × 13% = 12.34.
 // אגורה אחת מפרידה בין הצעה נכונה להצעה שגויה לגמרי, ולכן אין כאן סבילות.
 // v168: הסלים שבדיקת המחירים מצאה בקליטה שעל המסך (receiptPaperPromos — מוצרים בכוכבית שאחוז אחד על כולם נותן את ההנחה). רק כשמה
-// שהמנוע בודק הוא הקריאה שעל המסך: בדיקת המחירים קוראת את aiScanResponse. בדיקת מחירים שעוד לא מוכנה (הקריאה רצה) — אין סלים.
+// שהמנוע בודק הוא הקריאה שעל המסך: בדיקת המחירים קוראת את aiScanResponse. גם בזמן שהקריאה עוד מסומנת כרצה (anyState): ההערכה שבסוף
+// הפענוח (aiRunInvoiceScan) רצה לפני שהדגל יורד, ובלי זה מסך ההשוואה היה חוזר לכלל של 167 ואומר אחוז אחר מהכרטיס (ממצא הביקורת).
 function aiPaperPromoBaskets(payload) {
   if (!payload || payload !== aiScanResponse) return null;
-  return receiptPaperPromos().filter(x => x && x.pct != null && Array.isArray(x.basket) && x.basket.length > 1);
+  let report = null;
+  try { report = receiptPriceAudit({ anyState: true }); } catch (e) { console.error('paper promo baskets', e); return null; }
+  return receiptPaperPromos(report).filter(x => x && x.pct != null && Array.isArray(x.basket) && x.basket.length > 1);
 }
 // v168: כמה מוצרים שסומנו בכוכבית ואין להם מבצע, שאחוז אחד על כולם משחזר את ההנחה — המנוע אינו מחשב את זה בעצמו: הוא מקבל
 // את הסלים שבדיקת המחירים מצאה (baskets — aiPaperPromoBaskets, מתוך receiptPaperPromos), כדי שמסך ההשוואה לעולם לא יאמר אחוז אחר

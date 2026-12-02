@@ -585,6 +585,29 @@ test('11. מסך ההשוואה אומר תמיד את האחוז של בדיק�
   assert.match(offHelp, /האחוז חושב מהתעודה: 15% על "משקה שיבולת שועל 1 ליטר" נותן בדיוק ₪10\.58 — לאגורה\./);
   assert.doesNotMatch(offHelp, /16\.04/);
   assert.equal((offHelp.match(/לפי התעודה: 15% הנחה/g) || []).length, 1, 'רק על השורה שנכנסה לחשבון');
+  // (ז) ספירה, ואז צילום התעודה במסך ההשוואה ("פענח תעודות שטרם נקראו"): ההערכה שבסוף הפענוח רצה רגע לפני שדגל הקריאה יורד. בתיקון
+  // הראשון בדיקת המחירים ענתה אז "עוד רצה", ומסך ההשוואה חזר לכלל של 167 — "30% על שיבולת השועל" ליד "20% על 2 המוצרים" בכרטיס.
+  const note20 = [['milk', 112], ['oat', 8, true], ['hazel', 4, true], ['cottage', 18], ['soy', 8]];
+  const counted = note20.map(([id, qty]) => { const p = products.find(x => x.id === id); return { productId: id, name: p.name, barcode: p.barcode, qty }; });
+  const cloud = fakeCloud();
+  const cf = runtime('tnuva', { cloud, data: { products, promos: structuredClone(promos), items: counted, paper: { ok: true, serviceVersion: 20, model: 'fixture', requestId: 'count-first', scan: { warnings: [], documents: [paper(note20, 21.17)] } } } });
+  await cloud.tick();
+  cf.run(`todayStr = () => '2026-12-01'; receiptDupConfirmed = true; testConfirms = []; showConfirm = (title, message, label, cb) => testConfirms.push({ title, message, label, cb });
+    receiptList = structuredClone(testData.items); receiptOpened = true; currentView = 'receiving'; saveReceiptDraft(); openReconcile();
+    aiScanDocuments = [{ noteIndex: 0, amount: null, units: null, lines: null, pages: [{ dataUrl: 'data:image/jpeg;base64,Zml4', orientationConfirmed: true }] }]; renderReconcile();`);
+  assert.equal(cf.run('currentView'), 'reconcile');
+  cf.click('ai-run'); for (let i = 0; i < 6; i++) await settle();
+  assert.equal(cf.run('aiScanBusy'), false);
+  assert.deepEqual(engineGaps(cf), [['oat', 20, 21.17, 'oat:8:14.11+hazel:4:7.06']]);
+  assert.deepEqual(helpPct(cf), ['האחוז חושב מהתעודה: 20% על 2 המוצרים שאין להם מבצע נותן בדיוק ₪21.17 — לאגורה.']);
+  cf.click('ai-create-missing-promo', 'oat');
+  assert.deepEqual([sheetShown(cf), sheet(cf).pct, sheet(cf).productIds], [true, '20', ['oat', 'hazel']]);
+  assert.deepEqual(json(cf, 'testConfirms'), []);
+  // המסכים עצמם — כמו קודם: בזמן שהקריאה רצה בדיקת המחירים אינה מוצגת
+  cf.run('aiScanBusy = true');
+  assert.equal(cf.run('receiptPriceAudit().state'), 'running');
+  assert.equal(cf.run(`receiptPriceAudit({ anyState: true }).state`), 'ready');
+  cf.run('aiScanBusy = false');
 });
 
 test('10. הגרסה (168), כולל ההערה ב-service worker', () => {
