@@ -765,7 +765,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '168'; // כמה מוצרים בכוכבית בלי מבצע במערכת: כשאחוז אחד על כולם משחזר את הנחת הסיכום לאגורה — זה האחוז שבתעודה, גם בלי דף המבצעים; "פתח מבצע" פותח מבצע אחד לכולם
+const APP_VERSION = '169'; // תעודת חזרות מצילום: הנייר שהנהג הוציא על ארגזים שהוחזרו ולא נרשמו — מצלמים במסך החזרות, הקריאה נבדקת מול עצמה לאגורה, ונשמרת תעודת חזרות חדשה שכבר אומתה (וגם מחשבונית זיכוי שצולמה בקליטה)
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -1295,6 +1295,9 @@ function tnuvaAnchorRepairHtml() {
   return aiScanDocuments.map((input, index) => {
     const doc = documents.find(item => Number(item && item.noteIndex) === index);
     if (!doc) return '';
+    // גרסה 169: חשבונית זיכוי אינה נקלטת בכלל — "הפרש" בין השורות לסיכום שבמינוס הוא רק הסימן (822 מול -822 נתן "הפרש
+    // ₪1,644 — אחד המספרים נקרא שגוי"), ו"הקלד עם הסיכום המחושב" היה קולט אותה כסחורה. במקומו — "שמור כתעודת חזרות".
+    if (doc.__tnuvaCredit) return '';
     const check = tnuvaPaperCheck(doc, input.pages.length || input.restoredPageCount || 0);
     if (check.receivable) return '';
     const computed = Number(check.rowAmount), printed = check.amount == null ? null : Number(check.amount);
@@ -1415,7 +1418,8 @@ function tnuvaPaperProblemsHtml(cls) {
   const rest = guide ? tnuvaGuidedProblems() : receiptPaperScanProblems;
   const repair = tnuvaAnchorRepairHtml();
   return (rest.length ? '<div class="' + cls + '">' + rest.map(htmlEscape).join('<br>') + '</div>' : '') + guide +
-    (guide && repair ? '<details class="mt-2 text-xs"><summary class="cursor-pointer text-slate-500 underline">פירוט החשבון</summary>' + repair + '</details>' : repair);
+    (guide && repair ? '<details class="mt-2 text-xs"><summary class="cursor-pointer text-slate-500 underline">פירוט החשבון</summary>' + repair + '</details>' : repair) +
+    retPaperFromReceivingHtml(); // גרסה 169: חשבונית זיכוי שצולמה כאן — לשמירה כתעודת חזרות מאותה קריאה
 }
 // v110: הפרש של אגורות בודדות הוא כמעט תמיד ספרה אחת בשורות הסיכום, ולא בשורות
 // המוצרים. ב-23.9 "סד הנחה" המודפס 44.10 נקרא 44.11 — בדיוק "הפרש עיגול" שמודפס
@@ -2612,6 +2616,7 @@ function renderView() {
   else if (currentView === 'receiptFix') renderReceiptFix();
   else if (currentView === 'returnReconcile') renderReturnReconcile();
   else if (currentView === 'returnItemsEdit') renderReturnItemsEdit();
+  else if (currentView === 'returnsPaper') renderReturnsPaper();
   else if (currentView === 'notes') renderNotes();
   else if (currentView === 'trash') renderTrash();
   else if (currentView === 'health') renderHealth();
@@ -3122,6 +3127,7 @@ function actionTitleFromCloud(actionName, task) {
     'save receipt before clearing draft': ['receipt', 'קליטת תעודה'],
     'save receipt fix': ['receipt', 'תיקון תעודה'],
     'save return verification': ['returns', 'אימות תעודת זיכוי'],
+    'save returns paper': ['returns', 'תעודת חזרות מצילום'],
     'edit return items': ['returns', 'עריכת פריטים בתעודת חזרות'],
     'close shortage by supplier credit': ['receipts', 'סגירת חוסר בזיכוי מהספק'],
     'close shortage by goods credit': ['receipts', 'סגירת חוסר בהשלמת סחורה מהספק'],
@@ -3155,6 +3161,7 @@ function actionDetailsFromCloud(actionName, task) {
   if (actionName === 'save receipt before clearing draft') return 'שורות: ' + (d.count || 0) + ' · סה״כ ללא מע״מ: ₪' + fmtMoney(d.totalExVat || 0) + ' · סטטוס: ' + (d.status || 'ok');
   if (actionName === 'save receipt fix') return 'תעודה עודכנה · שורות: ' + (d.count || 0) + ' · סה״כ: ₪' + fmtMoney(d.totalExVat || 0) + ' · סטטוס: ' + (d.status || 'ok');
   if (actionName === 'save return verification') return d.creditStatus === 'open' ? 'נשמר עם פער פתוח בזיכוי' : 'הזיכוי אומת ללא פער פתוח';
+  if (actionName === 'save returns paper') return 'מצילום תעודת הנהג · שורות: ' + ((d.items || []).length || 0) + ' · זיכוי בנייר: ₪' + fmtMoney(d.creditNoteTotal || 0) + ' · ' + (d.creditStatus === 'open' ? 'נשמר עם פער פתוח' : 'אומת');
   if (actionName === 'add product' || actionName === 'create product' || actionName === 'save product') return d.name ? ('מוצר: ' + d.name + ' · מומלץ: ' + (d.average || 0) + ' · ברירת מחדל: ' + (d.defaultUnit === 'unit' ? 'יחידות' : 'ארגז')) : '';
   if (actionName === 'sync legacy default units') return 'סונכרנו בחירות ארגז/יחידה מהמכשיר הזה לענן';
   if (actionName === 'add contact') return d.name ? ('איש קשר: ' + d.name + ' · ' + (d.phone || '')) : '';
@@ -3863,6 +3870,8 @@ function renderReturns() {
     // v16: אותו מראה בדיוק ככפתור הארגזים בקליטה — אותה פעולה בשני המסכים,
     // ולכן אותו כפתור. הבדל ויזואלי בין השניים רק מבלבל את מי שעובד בשניהם.
     '<button data-role="ret-crates" class="btn-tap w-full bg-emerald-600 text-white rounded-2xl py-3.5 font-black text-base flex items-center justify-center gap-3 shadow-lg mb-2"><i class="fa-solid fa-boxes-stacked text-xl"></i> החזרת ארגזים</button>' +
+    // גרסה 169: הנהג כבר הוציא תעודה על מה שהוחזר ולא נרשם כאן — מצלמים אותה במקום להקליד.
+    retPaperEntryHtml() +
     '<details class="bg-white rounded-xl border border-slate-200 shadow-sm mb-3"><summary class="cursor-pointer p-3 font-black text-sm text-slate-600"><i class="fa-solid fa-circle-question text-slate-400"></i> לא מצליח לסרוק?</summary><div class="px-3 pb-3">' +
       '<div class="relative mb-2"><i class="fa-solid fa-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i><input id="returnsSearch" type="text" inputmode="search" autocomplete="off" placeholder="חפש מוצר לפי שם..." class="w-full bg-white border border-slate-200 rounded-xl py-3 pr-9 pl-3 text-sm font-bold outline-none focus:border-blue-500"></div>' +
       '<div id="returnsResults" class="bg-white border border-slate-200 rounded-xl overflow-hidden mb-3 hidden"></div>' +
@@ -4314,6 +4323,529 @@ async function saveReturnVerify(opts) {
   returnVerify = null;
   setView('receiptsHistory');
   showToast(open ? 'נשמר — נותר פער בזיכוי' : 'הזיכוי אומת ✓', null, null, 2000);
+}
+// ===== גרסה 169: תעודת חזרות מצילום — הנייר שהנהג הוציא על מה שלא נרשם כאן =====
+// בעל העסק, 3.12.2026: "הרבה פעמים אני מחזיר לנהג את החזרות ארגזים בלי לרשום אותם … הוא
+// מוציא תעודה במקום … ואז אני צריך להקליד אותם מהתעודה לאפליקציה ואז לאשר". שירות הסריקה
+// כבר קורא חשבונית זיכוי של תנובה; המתאם של הקליטה (tnuvaAdaptScanPayload) מוציא ממנה את
+// השורות ומשאיר את הקריאה הגולמית ב-__tnuvaPaper — ממנה נבנית כאן התעודה. הצילום עובר באותו
+// צינור של הקליטה (aiCompressInvoiceImage, aiRequestSingleDocScan, tnuvaPaperCheck).
+// התעודה נשמרת חדשה וכבר מאומתת, באותה צורה בדיוק כמו תעודה שהוקלדה, נשלחה ואושרה מול אותו
+// נייר: הכמויות מהנייר (ואפשר לתקן "הוחזר בפועל" — ההפרש נרשם כפער, כמו במסך ההתאמה), המחירים
+// מהמאגר (כמו בשליחה — returnCreditInfo), וסכום הנייר הוא סכום הזיכוי. כך כל מסך שקורא תעודות
+// חזרות רואה אותה בלי שינוי. כבקשתו — אינה מחפשת תעודה שמחכה לאימות ואינה נקשרת אליה.
+const RET_PAPER_KEY = 'tn_returns_paper_v1';
+const RET_PAPER_MAX_PAGES = 8; // כמו בשירות הסריקה (MAX_PAGES)
+let retPaper = null;
+function retPaperNew(source) {
+  return { step: 'photo', pages: [], busy: false, saving: false, error: '', problems: [], read: null, lines: [], notes: [],
+    docDate: '', paperTotal: null, promoDoc: false, kind: 'daily', clearOverlap: false, saveTask: null, source: source || 'returns' };
+}
+function retPaperPending() { try { return !!localStorage.getItem(RET_PAPER_KEY); } catch (e) { return false; } }
+function retPaperForget() { try { localStorage.removeItem(RET_PAPER_KEY); } catch (e) {} }
+// הקריאה שולמה ולוקחת כדקה — היא נשמרת בטלפון עד השמירה או הביטול, כדי שסגירת האפליקציה באמצע
+// לא תחייב לצלם ולשלם שוב. הצילומים עצמם אינם נשמרים (כבדים מדי); הקריאה מספיקה לשמירה.
+function retPaperPersist() {
+  try {
+    const st = retPaper;
+    if (!st || st.step !== 'review' || !st.read) return;
+    localStorage.setItem(RET_PAPER_KEY, JSON.stringify({ v: 1, read: st.read, qty: st.lines.map(l => l.qty), kind: st.kind,
+      clearOverlap: !!st.clearOverlap, saveTask: st.saveTask || null, source: st.source }));
+  } catch (e) {}
+}
+function retPaperRestore() {
+  try {
+    const s = JSON.parse(localStorage.getItem(RET_PAPER_KEY) || 'null');
+    if (!s || s.v !== 1 || !s.read || !s.read.raw) return null;
+    const st = retPaperNew(s.source);
+    retPaperApplyRead(st, s.read);
+    if (st.step !== 'review') return null;
+    (s.qty || []).forEach((q, i) => { if (st.lines[i] && Number.isFinite(Number(q)) && Number(q) >= 0) st.lines[i].qty = Number(q); });
+    if (s.kind === 'daily' || s.kind === 'weekly') st.kind = s.kind;
+    st.clearOverlap = !!s.clearOverlap;
+    st.saveTask = s.saveTask || null;
+    return st;
+  } catch (e) { return null; }
+}
+function openReturnsPaper() {
+  if (!retPaper) retPaper = retPaperRestore() || retPaperNew('returns');
+  setView('returnsPaper');
+}
+// הכפתור במסך החזרות; כשיש תעודה מצילום שעוד לא נשמרה (קריאה שרצה, קריאה שמחכה, שמירה שלא הגיעה
+// לענן) — הוא הופך לתזכורת להמשיך אותה, כדי שקריאה ששולמה לא תישכח.
+function retPaperEntryHtml() {
+  const st = retPaper;
+  const open = st ? (st.step === 'reading' || st.step === 'review' || !!st.saveTask) : retPaperPending();
+  if (open) {
+    const label = st && st.step === 'reading' ? 'תעודת החזרות מהצילום נקראת…' : (st && st.saveTask ? 'תעודת חזרות מצילום — השמירה לא הסתיימה' : 'יש תעודת חזרות מצילום שלא נשמרה');
+    return '<button data-role="ret-paper" class="btn-tap w-full bg-amber-500 text-white rounded-2xl py-3.5 px-3 font-black text-base flex items-center justify-between gap-2 shadow-lg mb-2"><span class="min-w-0 truncate"><i class="fa-solid fa-file-invoice"></i> ' + label + '</span><span class="text-xs font-black bg-white/20 px-2 py-1 rounded-lg shrink-0">המשך ←</span></button>';
+  }
+  return '<button data-role="ret-paper" class="btn-tap w-full bg-white border-2 border-emerald-200 text-emerald-800 rounded-2xl py-3 px-3 font-black text-base flex items-center justify-center gap-2 shadow-sm mb-2"><i class="fa-solid fa-camera text-lg"></i> צלם תעודת חזרות מהנהג</button>';
+}
+// חשבונית זיכוי שצולמה במסך הקליטה: הקליטה עוצרת עליה ("יש להזין אותה במסך החזרות"), אבל הקריאה כבר
+// שולמה ונמצאת ביד — היא מוצעת לשמירה כתעודת חזרות, בלי לצלם שוב. רק כשהיא עוברת כאן את כל הבדיקות.
+function retPaperReceivingCandidates() {
+  const docs = (typeof aiScanResponse !== 'undefined' && aiScanResponse && aiScanResponse.scan && Array.isArray(aiScanResponse.scan.documents)) ? aiScanResponse.scan.documents : [];
+  const out = [];
+  docs.forEach(doc => {
+    if (!doc || !doc.__tnuvaPaper || !Number.isInteger(Number(doc.noteIndex))) return;
+    const input = (aiScanDocuments || [])[Number(doc.noteIndex)];
+    const pageCount = input ? ((input.pages || []).length || input.restoredPageCount || 0) : 0;
+    const st = retPaperNew('receiving');
+    retPaperApplyRead(st, { raw: cloneSafe(doc.__tnuvaPaper), pageCount, at: null,
+      requestId: (doc.scanResult && doc.scanResult.requestId) || aiScanResponse.requestId || null, model: aiScanResponse.model || null, serviceVersion: aiScanResponse.serviceVersion == null ? null : aiScanResponse.serviceVersion });
+    if (st.step === 'review') out.push({ index: Number(doc.noteIndex), st });
+  });
+  return out;
+}
+function retPaperFromReceivingHtml() {
+  let list = [];
+  try { list = retPaperReceivingCandidates(); } catch (e) { list = []; }
+  if (!list.length) return '';
+  const many = (aiScanDocuments || []).length > 1;
+  return list.map(c => '<button data-role="rc-credit-to-returns" data-doc="' + c.index + '" class="btn-tap w-full bg-emerald-600 text-white rounded-xl py-2.5 mt-2 font-black text-sm flex items-center justify-center gap-2"><i class="fa-solid fa-file-invoice"></i> שמור ' + (many ? 'את תעודה ' + (c.index + 1) + ' ' : '') + 'כתעודת חזרות · ₪' + fmtMoney(c.st.paperTotal) + '</button>').join('') +
+    '<div class="text-[11px] font-bold text-slate-500 mt-1">מאותה קריאה, בלי לצלם שוב. הקליטה עצמה לא משתנה — אחר כך הסר ממנה את חשבונית הזיכוי.</div>';
+}
+function openReturnsPaperFromReceiving(docIndex) {
+  const hit = retPaperReceivingCandidates().find(c => c.index === docIndex);
+  if (!hit) { showToast('הקריאה כבר אינה זמינה — צלם את התעודה במסך החזרות', null, null, 3200); return; }
+  const go = () => { hit.st.read.at = Date.now(); retPaper = hit.st; retPaperPersist(); setView('returnsPaper'); };
+  const cur = retPaper || retPaperRestore();
+  if (cur && cur.saveTask) { showToast('יש תעודת חזרות מצילום שהשמירה שלה לא הסתיימה — סיים אותה קודם', 'פתח', openReturnsPaper, 5000); return; }
+  if (cur && (cur.read || cur.pages.length || cur.step === 'reading')) { showConfirm('להחליף את התעודה שבצילום?', 'במסך "תעודת חזרות מצילום" כבר יש תעודה שלא נשמרה. היא תוחלף בחשבונית הזיכוי מהקליטה.', 'החלף', go); return; }
+  go();
+}
+function retPaperRefresh() { if (currentView === 'returnsPaper') renderReturnsPaper(); }
+function retPaperClose() { retPaper = null; retPaperForget(); setView('returns'); }
+function retPaperCancel() {
+  const st = retPaper;
+  if (!st) { setView('returns'); return; }
+  if (st.saveTask) { showConfirm('לנקות את המסך?', 'השמירה שלא הגיעה לענן נשארת ב"פעולות שלא נשמרו" (הכפתור הצהוב), ואפשר לשלוח אותה משם.', 'נקה', retPaperClose); return; }
+  if (st.read || st.pages.length) { showConfirm('לבטל את התעודה מהצילום?', st.read ? 'הקריאה תימחק ולא תישמר תעודת חזרות. אפשר לצלם שוב אחר כך.' : 'הצילומים יימחקו.', 'בטל', retPaperClose); return; }
+  retPaperClose();
+}
+async function retPaperAddFiles(files) {
+  const st = retPaper;
+  if (!st || st.busy || st.saveTask || st.step === 'reading' || !files || !files.length) return;
+  const room = RET_PAPER_MAX_PAGES - st.pages.length;
+  if (room <= 0) { showToast('אפשר עד ' + RET_PAPER_MAX_PAGES + ' צילומים בתעודה אחת', null, null, 2600); return; }
+  st.busy = true; st.error = ''; retPaperRefresh();
+  try {
+    const made = [];
+    for (const file of Array.from(files)) {
+      if (made.length >= room) break;
+      // נייר ארוך חוזר כמה חלקים (v158); כשאין להם מקום — צילום אחד, בלי חלוקה, כמו בקליטה.
+      let parts = [].concat(await aiCompressInvoiceImage(file));
+      if (made.length + parts.length > room) parts = [].concat(await aiCompressInvoiceImage(file, false, true));
+      made.push(...parts);
+    }
+    if (retPaper !== st) return;
+    st.pages.push(...made.slice(0, room));
+    st.step = 'photo'; st.read = null; st.lines = []; st.problems = []; retPaperForget();
+  } catch (error) {
+    if (retPaper === st) st.error = error && error.message === 'image_too_large' ? 'התמונה גדולה מדי. צלם שוב מקרוב ובחדות.' : 'לא הצלחתי להכין את התמונה. נסה לצלם שוב.';
+  } finally {
+    if (retPaper === st) { st.busy = false; retPaperRefresh(); }
+  }
+}
+// שדות הקובץ יושבים מחוץ ל-app: עדכון מהענן שמצייר את המסך מחדש בזמן שהמצלמה פתוחה היה מנתק שדה
+// שבתוך המסך, והצילום שנבחר היה הולך לאיבוד. שדה אחד למצלמה ואחד לגלריה, לכל חיי האפליקציה.
+function retPaperPickFiles(camera) {
+  const id = camera ? 'retPaperCamInput' : 'retPaperFileInput';
+  let input = document.getElementById(id);
+  if (!input) {
+    input = document.createElement('input');
+    input.id = id; input.type = 'file'; input.accept = 'image/*'; input.className = 'hidden';
+    if (camera) input.setAttribute('capture', 'environment'); else input.multiple = true;
+    input.addEventListener('change', () => { const files = Array.from(input.files || []); input.value = ''; retPaperAddFiles(files); });
+    document.body.appendChild(input);
+  }
+  input.click();
+}
+function retPaperRemovePage(index) {
+  const st = retPaper;
+  if (!st || st.busy || st.saveTask || st.step === 'reading' || !(index >= 0 && index < st.pages.length)) return;
+  st.pages.splice(index, 1);
+  st.step = 'photo'; st.read = null; st.lines = []; st.error = ''; st.problems = []; retPaperForget();
+  retPaperRefresh();
+}
+function retPaperRetake() {
+  const st = retPaper;
+  if (!st || st.busy || st.saveTask) return;
+  retPaper = retPaperNew(st.source); retPaperForget();
+  retPaperRefresh();
+}
+async function retPaperRead() {
+  const st = retPaper;
+  if (!st || st.busy || st.saveTask || !st.pages.length) return;
+  st.busy = true; st.step = 'reading'; st.error = ''; st.problems = []; retPaperRefresh();
+  try {
+    if (!auth || !auth.currentUser) throw new Error('אין חיבור מאובטח לשירות הסריקה. רענן את האפליקציה ונסה שוב.');
+    const token = await auth.currentUser.getIdToken();
+    // בלי עוגן: אין סכום מוקלד — הנייר נבדק מול עצמו (השורות מול "סהכ חייב מעמ" ומונה "פריטים").
+    const payload = await aiRequestSingleDocScan(token, st.pages, null);
+    if (retPaper !== st) return;
+    const doc = payload && payload.scan && Array.isArray(payload.scan.documents)
+      ? payload.scan.documents.find(d => d && Number(d.noteIndex) === 0) : null;
+    const raw = doc ? (doc.__tnuvaPaper || doc) : null;
+    if (!raw) throw new Error('שירות הסריקה לא החזיר את התעודה. צלם שוב.');
+    retPaperApplyRead(st, { raw: cloneSafe(raw), pageCount: st.pages.length, at: Date.now(), requestId: payload.requestId || null,
+      model: payload.model || null, serviceVersion: payload.serviceVersion == null ? null : payload.serviceVersion });
+    retPaperPersist();
+  } catch (error) {
+    if (retPaper !== st) return;
+    st.step = 'failed'; st.problems = [];
+    st.error = (error && error.message) || 'הקריאה לא הצליחה. נסה שוב.';
+  } finally {
+    if (retPaper === st) {
+      st.busy = false;
+      if (currentView === 'returnsPaper') renderReturnsPaper();
+      else {
+        // יצא מהמסך בזמן הקריאה: הכפתור במסך החזרות מתעדכן, והודעה קצרה מחזירה אליה.
+        if (currentView === 'returns') rerender();
+        showToast(st.step === 'review' ? 'תעודת החזרות מהצילום נקראה' : 'קריאת תעודת החזרות לא הצליחה', 'פתח', openReturnsPaper, 6000);
+      }
+    }
+  }
+}
+// שורה בלי קוד, בלי כמות, בלי מחיר ובלי סכום (0.00 או ריק) — כמו "בקבוק פקדון" שמודפס מתחת ללול —
+// אינה מזכה בדבר ואינה נספרת במונה "פריטים". הורדתה בטוחה כי הבדיקה שאחריה מחמירה: אם הייתה בה
+// שורה אמיתית שלא נקראה, השורות שנשארו לא ייסגרו מול "סהכ חייב מעמ" לאגורה ומול המונה — והקריאה נעצרת.
+function retPaperZeroRow(row) {
+  if (!row) return false;
+  const code = row.code == null ? '' : String(row.code).trim();
+  const amount = row.lineTotalExVat == null || row.lineTotalExVat === '' ? 0 : Number(row.lineTotalExVat);
+  return !code && !(Number(row.quantity) > 0) && !(Number(row.unitPriceExVat) > 0) && amount === 0;
+}
+// תאריך הנייר; שלא נקרא, או שעוד לא הגיע (תעודת זיכוי אינה מתוארכת קדימה) — היום.
+function retPaperDay(value) {
+  const day = priceAuditDate(value);
+  return day && day <= todayStr() ? day : todayStr();
+}
+function retPaperLineIsCrate(l) {
+  const p = l.productId ? products.find(x => x.id === l.productId) : null;
+  return !!(p && isQuickCrate(p)) || CRATE_BARCODES.indexOf(tnuvaCodeOf(l.code) || '') !== -1 || !!l.isDeposit
+    || /ארגז|לול|משטח|פ.?קדון/.test(l.description || '');
+}
+function retPaperApplyRead(st, read) {
+  const raw = read && read.raw;
+  const rows = raw && Array.isArray(raw.rows) ? raw.rows : [];
+  let kept = rows.filter(row => !retPaperZeroRow(row));
+  const dropped = rows.length - kept.length;
+  const notes = [];
+  st.read = read || null; st.lines = []; st.notes = notes; st.error = ''; st.problems = [];
+  const fail = (error, problems) => { st.step = 'failed'; st.error = error; st.problems = problems || []; };
+  if (!raw) return fail('הקריאה ריקה. צלם שוב.');
+  const negative = v => v != null && v !== '' && Number.isFinite(Number(v)) && Number(v) < 0;
+  const credit = raw.docType === 'credit' || [raw.subtotalExVat, raw.itemsSectionTotalExVat, raw.vatAmount, raw.totalInclVat].some(negative);
+  const hasReturns = kept.some(row => row && row.section === 'returns'), hasItems = kept.some(row => !row || row.section !== 'returns');
+  if (hasReturns && hasItems) {
+    return fail('בנייר נקראו גם סחורה שהגיעה וגם החזרות — כמו תעודת משלוח עם מקטע החזרות. כאן נשמרת רק תעודת זיכוי נפרדת; את מקטע ההחזרות שבתעודת משלוח עדיין מקלידים ביד.');
+  }
+  if (!credit) return fail('זו לא נראית תעודת חזרות: בכותרת לא נקרא "זיכוי", ובסיכום אין מינוס. אם זו תעודת משלוח — קולטים אותה במסך הקליטה.');
+  if (!kept.length) return fail('לא נקראו שורות מהתעודה. צלם שוב, ישר ומקרוב, עם כל הטבלה.');
+  // בתעודה כולה החזרות כל שורה היא שורת הזיכוי, ומקטע אחד: אם הקריאה סימנה אותן "החזרות", הן נבדקות כשורות
+  // הפריטים של הזיכוי, מול הסיכום והמונה שנקראו (בלי לשנות אף מספר). החשבון שאחר כך מחמיר כרגיל.
+  let paper = Object.assign({}, raw, { rows: kept });
+  if (hasReturns) {
+    kept = kept.map(row => Object.assign({}, row, { section: 'items' }));
+    paper = Object.assign({}, raw, { rows: kept,
+      itemsSectionTotalExVat: raw.itemsSectionTotalExVat != null ? raw.itemsSectionTotalExVat : raw.returnsSectionTotalExVat,
+      itemsPrintedLines: raw.itemsPrintedLines != null ? raw.itemsPrintedLines : raw.returnsPrintedLines,
+      returnsSectionTotalExVat: null, returnsPrintedLines: null });
+  }
+  // אותה בדיקה של הקליטה: כל שורה (כמות × מחיר = סכום), השורות מול "סהכ חייב מעמ" לאגורה (בזיכוי — בערך
+  // מוחלט), מונה "פריטים" ומספר העמודים. "זו חשבונית זיכוי" שהיא מחזירה ב-review היא בדיוק מה שמחפשים כאן.
+  let check = tnuvaPaperCheck(paper, read.pageCount);
+  if (check.problems.length && paper.subtotalExVat != null) {
+    // שני מקרים שבהם רק המונה אינו מתאים, והחשבון — השורות מול הסכום, לאגורה — הוא העד שנשאר:
+    // המונה לא נקרא, או שהוא סופר גם את שורות ה-0.00 שהורדו (ולא יותר מהן).
+    const printed = paper.itemsPrintedLines, counted = Number.isInteger(printed) && printed > 0;
+    const recount = !counted || (dropped > 0 && printed === kept.length + dropped) ? kept.length : null;
+    const second = recount == null ? null : tnuvaPaperCheck(Object.assign({}, paper, { itemsPrintedLines: recount }), read.pageCount);
+    if (second && !second.problems.length) {
+      check = second;
+      notes.push(counted ? 'מונה "פריטים" בנייר (' + printed + ') סופר גם את שורת ה-0.00 — השורות נבדקו מול הסכום, לאגורה.' : 'מונה "פריטים" לא נקרא מהנייר — השורות נבדקו מול הסכום, לאגורה.');
+    }
+  }
+  if (check.problems.length) return fail('הקריאה לא נסגרה מול הנייר, ולכן אי אפשר לשמור ממנה. צלם שוב את כל התעודה, ישר ובאור טוב.', check.problems.slice(0, 6));
+  const day = retPaperDay(raw.docDate);
+  if (!priceAuditDate(raw.docDate)) notes.push('תאריך התעודה לא נקרא — נרשם היום (' + dDisp(day) + '). אפשר לשנות אחר כך בכרטיס.');
+  else if (priceAuditDate(raw.docDate) !== day) notes.push('התאריך שנקרא (' + dDisp(priceAuditDate(raw.docDate)) + ') עוד לא הגיע — נרשם היום. אפשר לשנות אחר כך בכרטיס.');
+  const appVat = r2(vatRateForNewDocument(day) * 100);
+  if (raw.vatPct != null && Number.isFinite(Number(raw.vatPct)) && Math.abs(Number(raw.vatPct) - appVat) > 0.001) {
+    notes.push('בנייר מודפס מע״מ ' + Number(raw.vatPct) + '%, ובאפליקציה ' + appVat + '% לתאריך הזה — הזיכוי נבדק ללא מע״מ, ולכן זה לא משנה את ההשוואה.');
+  }
+  const built = tnuvaBuildCodeIndex();
+  st.lines = kept.map(row => {
+    const code = tnuvaCodeOf(row.code);
+    let product = code && !built.ambiguous.has(code) ? (built.map.get(code) || null) : null;
+    let repaired = null;
+    // קוד שאינו במאגר: תיקון ספרה אחת, רק כשמועמד יחיד והמחיר המודפס מאשר אותו (v47, כמו בקליטה).
+    if (!product && code) { const hit = tnuvaRepairCode(code, row, built); if (hit) { product = hit.product; repaired = hit.code; } }
+    const paperQty = Number(row.quantity) || 0, paperUnit = Number(row.unitPriceExVat) || 0, paperTotal = r2(Number(row.lineTotalExVat) || 0);
+    const ci = product ? returnCreditInfo(product, day) : null;
+    const fromCatalog = !!(ci && ci.price > 0);
+    const description = String(row.description || '').trim();
+    return {
+      code: row.code == null ? '' : String(row.code).trim(), description, paperQty, paperUnit, paperTotal,
+      productId: product ? product.id : null, name: product ? (product.name || description) : (description || 'קוד ' + (row.code || '—')),
+      barcode: product ? (product.barcode || '') : '', repaired,
+      // מחיר הזיכוי מהמאגר, כמו בשליחה רגילה; שורה שאינה במאגר (או מוצר בלי מחיר) — המחיר שבנייר.
+      unitPrice: fromCatalog ? ci.price : (paperUnit > 0 ? paperUnit : (paperQty > 0 ? r2(paperTotal / paperQty) : 0)),
+      fromCatalog, promoPct: fromCatalog && ci.promoPct > 0 ? ci.promoPct : 0,
+      isDeposit: aiIsSeparateDepositRow(row, { product }),
+      qty: paperQty
+    };
+  });
+  st.docDate = day;
+  st.paperTotal = r2(Math.abs(Number(raw.subtotalExVat)));
+  st.promoDoc = Math.abs(Number(raw.promoDiscountExVat) || 0) > 0;
+  st.kind = st.lines.every(retPaperLineIsCrate) ? 'daily' : 'weekly';
+  st.step = 'review';
+}
+// "מה שהגיע לך" מול "מה שהנייר זיכה" — אותו חשבון כמו בכרטיס (owedDiff) ובאימות (סבילות של שקל).
+function retPaperTotals(st) {
+  const lines = (st && st.lines) || [];
+  const expected = r2(lines.reduce((sum, l) => sum + lineTotalFromUnit(l.unitPrice, l.qty), 0));
+  const qtyDiff = lines.some(l => Number(l.qty) !== Number(l.paperQty));
+  const owed = r2(expected - (Number(st && st.paperTotal) || 0));
+  return { expected, owed, qtyDiff, ok: !qtyDiff && Math.abs(owed) <= 1 };
+}
+function retPaperKey(st) {
+  return [st.docDate, r2(st.paperTotal).toFixed(2)].concat((st.lines || []).map(l => (l.code || l.description) + '×' + l.paperQty)).join('|');
+}
+// אותו נייר פעמיים, או החזרה שכבר נרשמה ונשלחה: אותו סכום (לאגורה) ותאריך בטווח שלושה ימים — כמו
+// כפילות תעודה בקליטה (v141) — או בדיוק אותו נייר שכבר נשמר מצילום. רק שאלה; אין חסימה ואין קישור.
+function retPaperDuplicate(st) {
+  const key = retPaperKey(st), total = Number(st.paperTotal) || 0;
+  const dayMs = d => Date.parse(String(d || '').slice(0, 10) + 'T12:00:00Z');
+  return (returns || []).find(r => {
+    if (!r) return false;
+    if (r.fromPaper && r.fromPaper.key === key) return true;
+    const amounts = [r.creditNoteTotal, r.totalExVat].filter(v => v != null && v !== '').map(Number);
+    const gap = Math.abs(dayMs(r.docDate || r.date) - dayMs(st.docDate));
+    return amounts.some(v => Math.abs(v - total) <= 0.01) && Number.isFinite(gap) && gap <= 3 * 86400000;
+  }) || null;
+}
+function retPaperDuplicateText(r) {
+  const amount = r.creditNoteTotal != null ? Number(r.creditNoteTotal) : returnTotals(r).ex;
+  return 'כבר יש תעודת חזרות ' + (r.fromPaper ? 'שנשמרה מצילום' : 'שנשלחה') + ' מ־' + dDisp(String(r.docDate || r.date || '')) +
+    ' בסכום ₪' + fmtMoney(amount) + ' (' + (r.credited ? 'אומתה' : 'ממתינה לאימות') + ').' +
+    (r.credited ? '' : ' אם זו אותה החזרה — אפשר לאשר אותה במסך התעודות במקום לשמור כאן תעודה חדשה.');
+}
+// פריטים ברשימות הפתוחות (שבועית / ארגזים יומיים) שמופיעים גם בנייר — כנראה נרשמו כאן לפני שהנהג
+// הוציא תעודה. הם יורדים מהרשימה רק אם בעל העסק מסמן; עד הכמות שבנייר, ולא יותר.
+function retPaperOverlap(st) {
+  const left = new Map();
+  ((st && st.lines) || []).forEach(l => { if (l.productId) left.set(l.productId, (left.get(l.productId) || 0) + (Number(l.paperQty) || 0)); });
+  const out = [];
+  ['daily', 'weekly'].forEach(slot => {
+    const list = slot === returnsSlot ? returnsList : (returnsSlots[slot] || []);
+    (list || []).forEach(it => {
+      if (!it || it.manual || !left.get(it.productId)) return;
+      const take = Math.min(Number(it.qty) || 0, left.get(it.productId));
+      if (!(take > 0)) return;
+      left.set(it.productId, left.get(it.productId) - take);
+      out.push({ slot, productId: it.productId, name: it.name || '', qty: Number(it.qty) || 0, take });
+    });
+  });
+  return out;
+}
+function retPaperClearOverlap(overlap) {
+  if (!overlap || !overlap.length) return true;
+  overlap.forEach(o => {
+    const list = o.slot === returnsSlot ? returnsList : returnsSlots[o.slot];
+    const index = (list || []).findIndex(it => it && it.productId === o.productId);
+    if (index < 0) return;
+    const rest = (Number(list[index].qty) || 0) - o.take;
+    if (rest > 0) list[index].qty = rest; else list.splice(index, 1);
+  });
+  const ok = saveReturnsDraft();
+  updateCart();
+  return ok;
+}
+function retPaperRecord(st, id) {
+  const day = st.docDate || todayStr();
+  const items = st.lines.map(l => {
+    const qty = Number(l.qty) || 0;
+    const line = { name: l.name, barcode: l.barcode || '', qty, unitPrice: l.unitPrice, lineTotal: lineTotalFromUnit(l.unitPrice, qty) };
+    if (Number(l.paperQty) !== qty) line.noteQty = Number(l.paperQty) || 0; // כמו במסך ההתאמה: מה שהנייר זיכה, כשאינו מה שהוחזר
+    if (l.promoPct > 0) line.promoPct = l.promoPct;
+    if (l.isDeposit) line.isDeposit = true;
+    if (l.code) line.paperCode = l.code;
+    return line;
+  });
+  const ex = r2(items.reduce((sum, l) => sum + l.lineTotal, 0));
+  const rate = vatRateForNewDocument(day);
+  const totals = retPaperTotals(st);
+  return { timestamp: Date.now(), date: todayStr(), docDate: day, vatPct: r2(rate * 100), returnKind: st.kind, sentTo: '', note: '', items,
+    credited: true, creditedAt: Date.now(), creditNoteTotal: st.paperTotal, creditStatus: totals.ok ? 'ok' : 'open',
+    totalExVat: ex, totalIncVat: r2(ex * (1 + rate)), operationId: id,
+    fromPaper: { key: retPaperKey(st), readAt: (st.read && st.read.at) || null, lines: items.length, paperTotal: st.paperTotal,
+      requestId: (st.read && st.read.requestId) || null, source: st.source || 'returns' } };
+}
+async function retPaperSave(opts) {
+  opts = opts || {};
+  const st = retPaper;
+  if (!st || st.step !== 'review' || st.saving || !st.lines.length) return;
+  if (!st.saveTask && !opts.duplicateOk) {
+    const dup = retPaperDuplicate(st);
+    if (dup) { showConfirm('ייתכן שהתעודה כבר נשמרה', retPaperDuplicateText(dup), 'זו תעודה אחרת — שמור', () => retPaperSave({ duplicateOk: true })); return; }
+  }
+  // שמירה שלא הגיעה לענן נשלחת שוב בדיוק כפי שהייתה — אותו מזהה ואותם נתונים — ולכן היא אינה
+  // יוצרת תעודה שנייה גם כשהעותק מהתור ("פעולות שלא נשמרו") הספיק להיכנס קודם.
+  const overlap = st.clearOverlap ? retPaperOverlap(st) : [];
+  if (!st.saveTask) {
+    const id = makeOperationId('returns_paper');
+    st.saveTask = { op: 'set', path: dataPath('returns', id), data: retPaperRecord(st, id), operationId: id };
+  }
+  const task = st.saveTask;
+  st.saving = true; retPaperPersist(); retPaperRefresh();
+  let saved = false;
+  try { saved = await runCloudTask('save returns paper', task); }
+  finally { st.saving = false; }
+  if (retPaper !== st) return;
+  if (!saved) { retPaperPersist(); retPaperRefresh(); return; }
+  const id = task.path[task.path.length - 1];
+  if (!returns.some(r => r.id === id)) returns.unshift(Object.assign({ id }, cloneSafe(task.data)));
+  if (overlap.length) retPaperClearOverlap(overlap);
+  buzz(18);
+  retPaper = null; retPaperForget();
+  receiptHistoryFilter = 'all'; setView('receiptsHistory');
+  showToast(task.data.creditStatus === 'ok' ? 'תעודת החזרות נשמרה ואומתה ✓' : 'תעודת החזרות נשמרה — נותר פער, הפירוט בכרטיס', null, null, 3200);
+}
+function retPaperStep(index, delta) {
+  const st = retPaper, l = st && st.lines[index];
+  if (!l || st.saveTask || st.saving) return;
+  l.qty = Math.max(0, r2((Number(l.qty) || 0) + delta));
+  retPaperPersist(); retPaperRefresh();
+}
+function retPaperSetQtyLive(index, value) {
+  const st = retPaper, l = st && st.lines[index];
+  if (!l || st.saveTask || st.saving) return;
+  const n = parseFloat(String(value == null ? '' : value).replace(',', '.').replace(/[^0-9.]/g, ''));
+  l.qty = Number.isFinite(n) && n >= 0 ? r2(n) : 0;
+  retPaperPersist();
+  // בלי לצייר מחדש (השדה בפוקוס): רק התג של השורה, צבע השדה והסיכום.
+  const changed = Number(l.qty) !== Number(l.paperQty);
+  const input = app.querySelector('input[data-role="rp-qty"][data-id="' + index + '"]');
+  if (input) { input.classList.toggle('border-rose-300', changed); input.classList.toggle('border-slate-200', !changed); }
+  const tag = $('rpTag_' + index); if (tag) tag.innerHTML = retPaperLineTagHtml(l);
+  const sum = $('rpSummary'); if (sum) sum.innerHTML = retPaperSummaryInnerHtml(st);
+}
+function retPaperToggleKind() {
+  const st = retPaper; if (!st || st.saveTask || st.saving) return;
+  st.kind = st.kind === 'daily' ? 'weekly' : 'daily'; retPaperPersist(); retPaperRefresh();
+}
+function retPaperToggleOverlap() {
+  const st = retPaper; if (!st || st.saveTask || st.saving) return;
+  st.clearOverlap = !st.clearOverlap; retPaperPersist(); retPaperRefresh();
+}
+function retPaperKindLabel(kind) { return kind === 'daily' ? 'ארגזים יומיים' : 'חזרה שבועית'; }
+function retPaperLineTagHtml(l) {
+  const qty = Number(l.qty) || 0, paper = Number(l.paperQty) || 0;
+  if (qty === paper) return '';
+  return '<div class="text-[11px] font-black text-rose-600 mt-1"><i class="fa-solid fa-triangle-exclamation"></i> הנהג רשם ' + paper + ' — ' +
+    (qty > paper ? 'זוכה חסר ' + r2(qty - paper) : 'זוכה יתר ' + r2(paper - qty)) + '; ההפרש יירשם כפער</div>';
+}
+function retPaperLineHtml(st, l, index) {
+  const locked = !!(st.saveTask || st.saving);
+  const changed = Number(l.qty) !== Number(l.paperQty);
+  // מחיר שונה בשורה נאמר רק כשאין בנייר הנחת מבצעים מרוכזת — אז השורות מודפסות במחיר מלא והפער נסגר בסיכום.
+  const priceOff = l.fromCatalog && !st.promoDoc && Math.abs((Number(l.unitPrice) || 0) - (Number(l.paperUnit) || 0)) > 0.005;
+  const sameName = !l.productId || l.description === l.name;
+  return '<div data-rpline="' + index + '" class="bg-white rounded-2xl border ' + (changed || priceOff ? 'border-rose-200' : 'border-slate-200') + ' p-3 shadow-sm">' +
+    '<div class="font-black text-slate-800 text-sm">' + htmlEscape(l.name) + '</div>' +
+    '<div class="text-[11px] text-slate-400 mt-0.5">' + (l.code ? 'קוד ' + htmlEscape(l.code) : 'בלי קוד') + (sameName ? '' : ' · בנייר: ' + htmlEscape(l.description)) + '</div>' +
+    (l.productId ? '' : '<div class="text-[11px] text-amber-700 font-bold mt-0.5"><i class="fa-solid fa-circle-info"></i> לא במאגר — נשמר בשם ובמחיר שבנייר</div>') +
+    (l.repaired ? '<div class="text-[11px] text-amber-700 font-bold mt-0.5"><i class="fa-solid fa-wand-magic-sparkles"></i> הקוד נקרא ' + htmlEscape(l.code) + ' — זוהה לפי המחיר כ-' + htmlEscape(l.repaired) + '</div>' : '') +
+    '<div class="text-xs text-slate-600 font-bold mt-1">בנייר: ' + l.paperQty + ' × ₪' + fmtUnitPrice(l.paperUnit, true) + ' = ₪' + fmtMoney(l.paperTotal) + (l.promoPct ? ' <span class="text-rose-600">· במחירון מבצע ' + l.promoPct + '%</span>' : '') + '</div>' +
+    (priceOff ? '<div class="text-[11px] text-rose-600 font-black mt-0.5"><i class="fa-solid fa-tag"></i> במחירון שלך ₪' + fmtUnitPrice(l.unitPrice, true) + ' ליח׳ — הזיכוי בנייר שונה</div>' : '') +
+    '<div class="flex items-center justify-between gap-2 mt-2">' +
+      '<div class="text-xs text-slate-500 font-bold">הוחזר בפועל</div>' +
+      '<div class="flex items-center gap-1.5">' +
+        '<button data-role="rp-minus" data-id="' + index + '"' + (locked ? ' disabled' : '') + ' class="btn-tap w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center" aria-label="פחות"><i class="fa-solid fa-minus text-xs"></i></button>' +
+        '<input data-role="rp-qty" data-id="' + index + '" type="text" inputmode="decimal" value="' + htmlEscape(String(l.qty)) + '"' + (locked ? ' disabled' : '') + ' class="w-14 h-9 text-center font-black border-2 ' + (changed ? 'border-rose-300' : 'border-slate-200') + ' rounded-lg outline-none focus:border-blue-500">' +
+        '<button data-role="rp-plus" data-id="' + index + '"' + (locked ? ' disabled' : '') + ' class="btn-tap w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center" aria-label="עוד"><i class="fa-solid fa-plus text-xs"></i></button>' +
+      '</div>' +
+    '</div>' +
+    '<div id="rpTag_' + index + '">' + retPaperLineTagHtml(l) + '</div>' +
+  '</div>';
+}
+function retPaperSummaryInnerHtml(st) {
+  const t = retPaperTotals(st);
+  const status = t.ok
+    ? '<div class="mt-1.5 pt-1.5 border-t border-amber-200 font-black text-emerald-700"><i class="fa-solid fa-circle-check"></i> תואם — התעודה תישמר "אומתה"</div>'
+    : '<div class="mt-1.5 pt-1.5 border-t border-amber-200 font-black text-rose-700"><i class="fa-solid fa-triangle-exclamation"></i> ' +
+        (Math.abs(t.owed) > 0.005 ? (t.owed > 0 ? 'הספק חייב לך עוד ₪' + fmtMoney(t.owed) : 'הספק זיכה ₪' + fmtMoney(-t.owed) + ' יותר') : 'הכמויות שונות מהנייר') +
+        ' — התעודה תישמר עם "נותר פער", והפירוט בכרטיס</div>';
+  return '<div class="flex justify-between text-sm font-bold text-amber-900"><span>הזיכוי בנייר (ללא מע״מ)</span><span>₪' + fmtMoney(st.paperTotal) + '</span></div>' +
+    '<div class="flex justify-between text-sm font-bold text-amber-900 mt-1"><span>מה שהגיע לך לפי המחירון</span><span>₪' + fmtMoney(t.expected) + '</span></div>' + status;
+}
+function retPaperPagesHtml(st, removable) {
+  if (!st.pages.length) return '';
+  return '<div class="flex gap-2 overflow-x-auto pb-1 mb-3">' + st.pages.map((page, index) =>
+    '<div class="relative shrink-0"><img src="' + htmlEscape(page.dataUrl || '') + '" alt="צילום ' + (index + 1) + '" class="h-28 w-auto rounded-lg border border-slate-200 bg-slate-50">' +
+      (removable ? '<button data-role="ret-paper-remove-page" data-id="' + index + '" class="btn-tap absolute top-1 left-1 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center" aria-label="הסר צילום"><i class="fa-solid fa-xmark"></i></button>' : '') +
+    '</div>').join('') + '</div>';
+}
+function renderReturnsPaper() {
+  const st = retPaper;
+  if (!st) { setView('returns', { replace: true }); return; }
+  const head = '<div class="px-1 py-1 mb-2"><h2 class="font-black text-2xl text-slate-800">תעודת חזרות מצילום</h2>' +
+    '<div class="text-xs text-slate-400 mt-0.5">התעודה שהנהג הוציא על מה שהחזרת ולא רשמת כאן. היא נשמרת כתעודת חזרות חדשה — לא נקשרת לתעודה שמחכה לאימות.</div></div>';
+  const bar = (left, right) => '<div class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 p-3 flex gap-2 z-40">' + left + right + '</div>';
+  const cancelBtn = '<button data-role="ret-paper-cancel" class="btn-tap flex-1 py-3 rounded-xl font-black bg-slate-100 text-slate-600">ביטול</button>';
+  if (st.step === 'reading') {
+    app.innerHTML = head + retPaperPagesHtml(st, false) +
+      '<div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm text-center"><i class="fa-solid fa-spinner fa-spin text-3xl text-blue-600 mb-3"></i>' +
+      '<div class="font-black text-slate-800">קורא את התעודה…</div><div class="text-xs text-slate-400 mt-1">בדרך כלל עד דקה. אפשר לחזור לחזרות בינתיים — כשהקריאה תסתיים תופיע הודעה.</div></div>';
+    return;
+  }
+  if (st.step === 'review') {
+    const locked = !!(st.saveTask || st.saving);
+    const overlap = retPaperOverlap(st);
+    const dup = st.saveTask ? null : retPaperDuplicate(st);
+    const notes = (st.notes || []).map(n => '<div class="text-[11px] text-amber-700 font-bold mt-1"><i class="fa-solid fa-circle-info"></i> ' + htmlEscape(n) + '</div>').join('');
+    const overlapHtml = overlap.length ? '<div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3 mb-3">' +
+      '<div class="font-black text-amber-900 text-sm mb-1"><i class="fa-solid fa-triangle-exclamation"></i> חלק מזה כבר ברשימה שעוד לא נשלחה</div>' +
+      '<div class="text-xs text-amber-900 font-bold mb-2">' + overlap.map(o => htmlEscape(o.name) + ' × ' + o.qty + ' (' + retPaperKindLabel(o.slot) + ')').join(' · ') +
+        '. אם הם חלק מהתעודה הזאת — הורד אותם מהרשימה, אחרת הם יישלחו שוב.</div>' +
+      '<button data-role="rp-overlap"' + (locked ? ' disabled' : '') + ' class="btn-tap w-full rounded-xl py-2.5 font-black text-sm flex items-center justify-center gap-2 ' + (st.clearOverlap ? 'bg-amber-600 text-white' : 'bg-white border-2 border-amber-300 text-amber-800') + '"><i class="fa-solid ' + (st.clearOverlap ? 'fa-square-check' : 'fa-square') + '"></i> הורד אותם מהרשימה בשמירה</button>' +
+    '</div>' : '';
+    const pendingSave = st.saveTask ? '<div class="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-3 text-xs font-bold text-rose-700"><i class="fa-solid fa-cloud-arrow-up"></i> השמירה עוד לא הגיעה לענן. התעודה שמורה בטלפון — לחץ "נסה לשמור שוב" כשיש חיבור. היא לא תישמר פעמיים.</div>' : '';
+    app.innerHTML = head +
+      '<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm mb-3">' +
+        '<div class="flex items-center justify-between gap-2"><div class="font-black text-slate-800"><i class="fa-solid fa-file-invoice text-emerald-600"></i> חשבונית זיכוי · ' + htmlEscape(dDisp(st.docDate)) + '</div><div class="font-black text-emerald-700">₪' + fmtMoney(st.paperTotal) + '</div></div>' +
+        '<div class="text-xs text-slate-400 font-bold mt-0.5">' + st.lines.length + ' שורות · הסכום ללא מע״מ</div>' + notes +
+        '<div class="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-slate-100"><div class="text-xs font-bold text-slate-500">נשמרת כ<b class="text-slate-700">' + retPaperKindLabel(st.kind) + '</b></div>' +
+          '<button data-role="rp-kind"' + (locked ? ' disabled' : '') + ' class="btn-tap text-xs font-black text-blue-700 px-2 py-1">שנה ל' + retPaperKindLabel(st.kind === 'daily' ? 'weekly' : 'daily') + '</button></div>' +
+      '</div>' +
+      (dup ? '<div class="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-3 text-xs font-bold text-rose-700"><i class="fa-solid fa-copy"></i> ייתכן שהתעודה כבר נשמרה: ' + htmlEscape(retPaperDuplicateText(dup)) + '</div>' : '') +
+      overlapHtml + pendingSave +
+      '<div class="space-y-2 mb-3">' + st.lines.map((l, i) => retPaperLineHtml(st, l, i)).join('') + '</div>' +
+      '<div id="rpSummary" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 shadow-sm mb-24 text-sm">' + retPaperSummaryInnerHtml(st) + '</div>' +
+      bar(cancelBtn, '<button data-role="ret-paper-save"' + (st.saving ? ' disabled' : '') + ' class="btn-tap flex-[2] py-3 rounded-xl font-black bg-emerald-600 text-white flex items-center justify-center gap-2"><i class="fa-solid ' + (st.saving ? 'fa-spinner fa-spin' : 'fa-floppy-disk') + '"></i> ' + (st.saveTask ? 'נסה לשמור שוב' : 'שמור תעודת חזרות') + '</button>');
+    return;
+  }
+  const failed = st.step === 'failed';
+  const errorHtml = (st.error || (st.problems || []).length)
+    ? '<div class="bg-rose-50 border border-rose-200 rounded-2xl p-4 mb-3"><div class="font-black text-rose-700 text-sm"><i class="fa-solid fa-triangle-exclamation"></i> ' + htmlEscape(st.error || 'הקריאה לא הצליחה') + '</div>' +
+      ((st.problems || []).length ? '<ul class="mt-2 space-y-1 text-xs font-bold text-rose-700 list-disc pr-4">' + st.problems.map(p => '<li>' + htmlEscape(p) + '</li>').join('') + '</ul>' : '') +
+      (failed ? '<div class="text-[11px] font-bold text-slate-500 mt-2">אפשר גם להקליד אותה ביד כמו קודם — "סרוק פריט" או "החזרת ארגזים" במסך החזרות.</div>' : '') + '</div>'
+    : '';
+  app.innerHTML = head + errorHtml +
+    '<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm mb-24">' +
+      '<div class="text-sm font-bold text-slate-600 mb-3"><i class="fa-solid fa-circle-info text-blue-500"></i> צלם את כל הנייר — מהכותרת ("חש. זיכוי") ועד "סהכ לתשלום". נייר ארוך אפשר לצלם בשני צילומים.</div>' +
+      retPaperPagesHtml(st, !st.busy) +
+      (st.busy ? '<div class="text-xs font-bold text-blue-700 mb-3"><i class="fa-solid fa-spinner fa-spin"></i> מכין את הצילום…</div>' : '') +
+      '<div class="flex gap-2">' +
+        '<button data-role="ret-paper-cam"' + (st.busy ? ' disabled' : '') + ' class="btn-tap flex-1 ' + (st.pages.length ? 'bg-white border-2 border-blue-200 text-blue-700' : 'bg-blue-600 text-white') + ' rounded-xl py-3 font-black flex items-center justify-center gap-2"><i class="fa-solid fa-camera"></i> ' + (st.pages.length ? 'עוד צילום' : 'צלם') + '</button>' +
+        '<button data-role="ret-paper-gallery"' + (st.busy ? ' disabled' : '') + ' class="btn-tap flex-1 bg-white border-2 border-slate-200 text-slate-700 rounded-xl py-3 font-black flex items-center justify-center gap-2"><i class="fa-solid fa-images"></i> מהגלריה</button>' +
+      '</div>' +
+    '</div>' +
+    bar(cancelBtn, '<button data-role="ret-paper-read"' + (st.pages.length && !st.busy ? '' : ' disabled') + ' class="btn-tap flex-[2] py-3 rounded-xl font-black ' + (st.pages.length && !st.busy ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-400') + ' flex items-center justify-center gap-2"><i class="fa-solid fa-wand-magic-sparkles"></i> ' + (failed && st.pages.length ? 'קרא שוב' : 'קרא את התעודה') + '</button>');
 }
 // ===== v199: עריכת פריטים בתעודת חזרות/זיכוי =====
 // התעודה נשלחה כבר, אבל הרישום אצלנו יכול להיות שגוי מול מה שהספק זיכה בפועל
@@ -20039,7 +20571,7 @@ function openReturnMergePicker(id) {
       '<div class="flex items-center justify-between gap-2">' +
         '<div class="min-w-0"><div class="font-black text-slate-800 text-sm">' + dDisp(o.docDate || o.date) +
           (o.returnKind === 'daily' ? ' <span class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 rounded px-1">יומית</span>' : ' <span class="text-[10px] bg-sky-50 text-sky-700 border border-sky-200 rounded px-1">שבועית</span>') + '</div>' +
-          '<div class="text-[11px] text-slate-400 mt-0.5">' + ((o.items || []).length) + ' פריטים · נשלח אל ' + htmlEscape(o.sentTo || '') + '</div></div>' +
+          '<div class="text-[11px] text-slate-400 mt-0.5">' + ((o.items || []).length) + ' פריטים · ' + (o.fromPaper ? 'מצילום תעודת הנהג' : 'נשלח אל ' + htmlEscape(o.sentTo || '')) + '</div></div>' +
         '<div class="font-black text-emerald-700 shrink-0">₪' + fmtMoney(t.ex) + '</div>' +
       '</div></button>';
   }).join('');
@@ -20168,7 +20700,7 @@ function returnCardInReceipts(r) {
         '<span><i class="fa-solid fa-rotate-left"></i> תעודת חזרות / זיכוי</span><span class="shrink-0">' + statusTxt + '</span>' +
       '</div>' +
       '<div class="p-4 flex items-center justify-between gap-2">' +
-        '<div class="min-w-0"><div class="font-black text-slate-800 text-sm">' + dateStr + '</div><div class="text-xs text-slate-400 mt-0.5">' + ((r.items || []).length) + ' פריטים · נשלח אל ' + (r.sentTo || '') + '</div></div>' +
+        '<div class="min-w-0"><div class="font-black text-slate-800 text-sm">' + dateStr + '</div><div class="text-xs text-slate-400 mt-0.5">' + ((r.items || []).length) + ' פריטים · ' + (r.fromPaper ? '<i class="fa-solid fa-camera"></i> מצילום תעודת הנהג' : 'נשלח אל ' + htmlEscape(r.sentTo || '')) + '</div></div>' +
         '<div class="flex items-center gap-2 shrink-0"><div class="text-left"><div class="text-[11px] text-slate-400">זיכוי ללא מע"מ</div><div class="font-black text-emerald-700">₪' + fmtMoney(rt.ex) + '</div></div><i class="fa-solid fa-chevron-down hist-chevron text-slate-400 transition-transform"></i></div>' +
       '</div>' +
     '</summary>' +
@@ -25783,6 +26315,7 @@ app.addEventListener('input', (e) => {
   if (role === 'rc-fix-note') { receiptFixSetNoteLive(t.dataset.id, t.value); return; }
   if (role === 'rc-fix-price') { receiptFixSetPriceLive(t.dataset.id, t.value); return; }
   if (role === 'rv-note') { rvSetNoteLive(parseInt(t.dataset.id, 10), t.value); return; }
+  if (role === 'rp-qty') { retPaperSetQtyLive(parseInt(t.dataset.id, 10), t.value); return; }
   if (role === 'rv-price') { rvSetPriceLive(parseInt(t.dataset.id, 10), t.value); return; }
   if (role === 're-qty') { retEditSetQtyLive(parseInt(t.dataset.id, 10), t.value); return; }
   if (role === 're-price') { retEditSetPriceLive(parseInt(t.dataset.id, 10), t.value); return; }
@@ -25977,6 +26510,18 @@ app.addEventListener('click', (e) => {
     renderReceiving(); return;
   }
   if (aiScanBusy && ['ai-run', 'ai-edit-images', 'ai-rescan', 'rc-notes-edit', 'rc-note-add', 'rc-note-remove', 'rc-open-nodoc', 'rc-nodoc-found', 'rc-attach-doc'].includes(role)) return;
+  // גרסה 169: תעודת חזרות מצילום
+  if (role === 'ret-paper') { openReturnsPaper(); return; }
+  if (role === 'rc-credit-to-returns') { openReturnsPaperFromReceiving(parseInt(t.dataset.doc, 10)); return; }
+  if (role === 'ret-paper-cam' || role === 'ret-paper-gallery') { if (!retPaper || retPaper.busy) return; retPaperPickFiles(role === 'ret-paper-cam'); return; }
+  if (role === 'ret-paper-remove-page') { retPaperRemovePage(parseInt(id, 10)); return; }
+  if (role === 'ret-paper-read') { retPaperRead(); return; }
+  if (role === 'ret-paper-retake') { retPaperRetake(); return; }
+  if (role === 'ret-paper-cancel') { retPaperCancel(); return; }
+  if (role === 'ret-paper-save') { retPaperSave(); return; }
+  if (role === 'rp-plus' || role === 'rp-minus') { retPaperStep(parseInt(id, 10), role === 'rp-plus' ? 1 : -1); buzz(8); return; }
+  if (role === 'rp-kind') { retPaperToggleKind(); return; }
+  if (role === 'rp-overlap') { retPaperToggleOverlap(); return; }
   if (role === 'ai-add-photo') { if (aiScanBusy) return; const input = $('aiDocCam_' + (parseInt(t.dataset.doc, 10) || 0)); if (input) input.click(); return; }
   if (role === 'ai-add-photo-gallery') { if (aiScanBusy) return; const input = $('aiDocFile_' + (parseInt(t.dataset.doc, 10) || 0)); if (input) input.click(); return; }
   if (role === 'ai-live-cam') { aiOpenLiveCamera(parseInt(t.dataset.doc, 10) || 0); return; }

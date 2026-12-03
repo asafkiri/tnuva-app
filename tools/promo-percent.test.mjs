@@ -610,8 +610,8 @@ test('11. מסך ההשוואה אומר תמיד את האחוז של בדיק�
   cf.run('aiScanBusy = false');
 });
 
-test('10. הגרסה (168), כולל ההערה ב-service worker', () => {
+test('10. הגרסה (169), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(process.env.RECEIPT_TEST_APP || new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '168'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 168 — /);
+  assert.match(html, /const APP_VERSION = '169'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 169 — /);
 });
