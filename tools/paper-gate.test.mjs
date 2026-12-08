@@ -384,8 +384,8 @@ test('11. שתי תעודות, והשורה בלי מוצר בשנייה: "2 ה�
   assert.equal(gateCard(c), '');
 });
 
-test('12. הגרסה (169: תעודת חזרות מצילום), כולל ההערה ב-service worker', () => {
+test('12. הגרסה (170: חשבונית זיכוי שנשמרה יוצאת מהקליטה), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'), sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '169';/);
-  assert.match(sw, /^\/\/ גרסה 169 — /);
+  assert.match(html, /const APP_VERSION = '170';/);
+  assert.match(sw, /^\/\/ גרסה 170 — /);
 });
