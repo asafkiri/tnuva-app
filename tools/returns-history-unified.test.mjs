@@ -96,7 +96,7 @@ test('setView("receiptsHistory") מצייר את הכותרת המאוחדת: "�
   const html = app(c);
   assert.equal(c.run('currentView'), 'receiptsHistory');
   assert.ok(html.includes('<h2 class="font-black text-2xl text-slate-800">היסטוריית תעודות</h2>'), 'הכותרת');
-  assert.ok(html.includes('<div class="text-xs text-slate-500 font-bold">קליטות וחזרות יחד · פתח קודם את מה שדורש טיפול</div>'), 'שורת המשנה');
+  assert.ok(!html.includes('פתח קודם את מה שדורש טיפול'), 'בלי שורת משנה — רק הכותרת');
   assert.ok(!html.includes('תעודות קליטה</h2>'), 'הכותרת הישנה של מסך הקליטות נעלמה');
   assert.ok(!html.includes('<h2 class="font-black text-2xl text-slate-800">היסטוריית חזרות</h2>'), 'וגם הכותרת של מסך החזרות הישן');
   // גם מסך ריק לגמרי נושא את אותה כותרת
@@ -121,7 +121,7 @@ test('לחיצה על "היסטוריית חזרות" (ret-history) — מהכפ
   const busy = setup();
   busy.run("setView('returns')");
   const banner = app(busy);
-  assert.ok(banner.includes('data-role="ret-history"') && banner.includes('לאימות ←') && banner.includes('יש תעודת חזרות פתוחה לאימות'), 'הבאנר האדום נשאר');
+  assert.ok(banner.includes('data-role="ret-history"') && banner.includes('לטיפול ←') && banner.includes('חזרה אחת מחכה לזיכוי'), 'הבאנר האדום נשאר');
   busy.click('ret-history');
   assert.equal(busy.run('currentView'), 'receiptsHistory');
   assert.ok(app(busy).includes('data-role="rv-approve" data-id="ret-pending"'), 'ומוצאים שם מיד את התעודה שממתינה לאימות');
@@ -169,7 +169,7 @@ test('צ׳יפי הסינון לא השתנו באיחוד: "פתוחות" — �
   let html = app(c);
   assert.ok(!html.includes('data-id="ret-pending"') && !html.includes('data-id="ret-gap"') && !html.includes('data-id="ret-ok"'), '"פתוחות" הן קליטות עם הפרש — חזרות אינן שם, כמו לפני האיחוד');
   // שורות המצב למעלה סופרות את כל התעודות גם כשהרשימה מסוננת
-  assert.ok(html.includes('תעודת חזרה אחת ממתינה לאימות זיכוי') && html.includes('תעודת חזרה אחת עם פער פתוח בזיכוי'));
+  assert.ok(html.includes('חזרה אחת מחכה לזיכוי') && html.includes('חזרה אחת עם פער בזיכוי'));
   c.click('rc-history-filter', undefined, { filter: 'credit' });
   html = app(c);
   assert.ok(html.includes('data-id="ret-pending"') && !html.includes('data-id="ret-gap"') && !html.includes('data-id="ret-ok"'), '"ממתינות לזיכוי" — רק מה שטרם אומת');
@@ -219,9 +219,9 @@ test('שלוש תעודות חזרה בשלושה מצבים — כל אחת מ�
   assert.equal((html.match(/תעודת חזרות \/ זיכוי<\/span>/g) || []).length, 3, 'שלושה כרטיסי חזרה בדיוק');
   // הסטטוסים — בנוסח הכרטיס, לא בנוסח המסך הישן
   const [pending, ok, gap] = cards;
-  assert.ok(pending.includes('<i class="fa-solid fa-hourglass-half"></i> ממתינה לאימות זיכוי'), 'ממתינה');
+  assert.ok(pending.includes('<i class="fa-solid fa-hourglass-half"></i> מחכה לזיכוי'), 'מחכה לזיכוי');
   assert.ok(!pending.includes('לא אומתה'), 'הנוסח הישן "לא אומתה" הוחלף');
-  assert.ok(ok.includes('<i class="fa-solid fa-circle-check"></i> אומתה · ' + new Date(VERIFIED_OK.creditedAt).toLocaleDateString('he-IL')), 'אומתה, עם תאריך האימות');
+  assert.ok(ok.includes('<i class="fa-solid fa-circle-check"></i> זוכתה · ' + new Date(VERIFIED_OK.creditedAt).toLocaleDateString('he-IL')), 'זוכתה, עם תאריך הזיכוי');
   assert.ok(gap.includes('<i class="fa-solid fa-triangle-exclamation"></i> נותר פער'), 'פער פתוח');
   assert.ok(pending.includes('border-amber-300') && ok.includes('border-emerald-300') && gap.includes('border-rose-300'), 'צבעי המסגרת לפי המצב');
 });
@@ -290,7 +290,7 @@ test('כרטיס עם פער פתוח: הבאנר האדום עם הסכום ה�
   // הפירוט מופיע רק בכרטיס עם הפער — לא בכרטיס שאומת בלי פער
   const ok = c.run("returnCardInReceipts(returns.find(x => x.id === 'ret-ok'))");
   assert.ok(!ok.includes('פירוט הפער') && !ok.includes('הספק חייב לך עוד'));
-  assert.ok(ok.includes('data-role="rv-open" data-id="ret-ok"') && ok.includes('fa-pen"></i> ערוך אימות'));
+  assert.ok(ok.includes('data-role="rv-open" data-id="ret-ok"') && ok.includes('fa-pen"></i> ערוך זיכוי'));
   // זוכה יתר: הספק זיכה יותר מדי — הבאנר הכחול-אדום בניסוח ההפוך
   const over = setup([Object.assign({}, VERIFIED_GAP, { id: 'ret-over', items: [Object.assign({}, LINES[0], { noteQty: 5 }), Object.assign({}, LINES[1], { noteQty: 2 })], creditNoteTotal: 46.3 })]);
   over.run('renderReceiptsHistory()');
@@ -313,24 +313,24 @@ test('מאזן הזיכויים מול הספק יושב בראש המסך המ�
   const html = app(c);
   const banner = c.run('returnsBalanceBannerHtml()');
   assert.ok(banner.length > 0 && html.includes(banner), 'הבאנר של returnsBalanceBannerHtml מופיע במסך');
-  assert.ok(banner.includes('<i class="fa-solid fa-scale-unbalanced"></i> הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + '</div>'), 'אדום: הספק חייב');
-  assert.ok(banner.includes('מאזן מצטבר מכל הזיכויים'), 'ההסבר של הבאנר הישן');
+  assert.ok(banner.includes('<i class="fa-solid fa-scale-unbalanced"></i> הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + ' על חזרות</div>'), 'אדום: הספק חייב');
+  assert.ok(banner.includes('סך הכל מכל החזרות'), 'ההסבר של הבאנר הישן');
   assert.ok(html.indexOf(banner) < html.indexOf(c.run('receiptsRangeHtml()')), 'לפני סיכום התקופה');
   assert.ok(html.indexOf(banner) > html.indexOf('ניהול תעודות'), 'אחרי סרגל הסינון וניהול התעודות');
   // מאוזן: ירוק
   const even = setup([VERIFIED_OK]);
-  assert.ok(even.run('returnsBalanceBannerHtml()').includes('<i class="fa-solid fa-scale-balanced"></i> מאזן הזיכויים מול הספק מאוזן ✓'), 'ירוק: מאוזן');
+  assert.ok(even.run('returnsBalanceBannerHtml()').includes('<i class="fa-solid fa-scale-balanced"></i> זיכויי החזרות מאוזנים ✓'), 'ירוק: מאוזן');
   even.run('renderReceiptsHistory()');
-  assert.ok(app(even).includes('מאזן הזיכויים מול הספק מאוזן ✓'));
+  assert.ok(app(even).includes('זיכויי החזרות מאוזנים ✓'));
   // זוכית יותר: כחול
   const over = setup([Object.assign({}, VERIFIED_OK, { creditNoteTotal: 50 })]);
   const blue = over.run('returnsBalanceBannerHtml()');
-  assert.ok(blue.includes('<i class="fa-solid fa-scale-unbalanced-flip"></i> זוכית ₪' + over.run('fmtMoney(11.12)') + ' יותר מסך הכל'), 'כחול: זוכית יותר');
+  assert.ok(blue.includes('<i class="fa-solid fa-scale-unbalanced-flip"></i> הספק זיכה ₪' + over.run('fmtMoney(11.12)') + ' יותר מדי על חזרות'), 'כחול: זיכה יותר מדי');
   // רק ממתינות (אין זיכוי שאומת) — אין באנר, ואין אחד ישן בשום מקום
   const none = setup([PENDING]);
   assert.equal(none.run('returnsBalanceBannerHtml()'), '');
   none.run('renderReceiptsHistory()');
-  assert.ok(!app(none).includes('מאזן הזיכויים') && !app(none).includes('fa-scale-unbalanced"></i> הספק חייב לך ₪'));
+  assert.ok(!/על חזרות|זיכויי החזרות/.test(app(none)) && !app(none).includes('fa-scale-unbalanced"></i> הספק חייב לך ₪'));
 });
 
 test('שורות המצב מתחת לסרגל הסינון: כמה ממתינות לאימות וכמה עם פער פתוח — ביחיד וברבים', () => {
@@ -338,28 +338,28 @@ test('שורות המצב מתחת לסרגל הסינון: כמה ממתינו�
   const rose = (n, html) => html.includes('<div class="px-1 mb-2 text-sm font-bold text-rose-700"><i class="fa-solid fa-triangle-exclamation"></i> ' + n + '</div>');
   const one = setup();
   one.run('renderReceiptsHistory()');
-  assert.ok(amber('תעודת חזרה אחת ממתינה לאימות זיכוי', app(one)), 'ממתינה אחת');
-  assert.ok(rose('תעודת חזרה אחת עם פער פתוח בזיכוי', app(one)), 'פער פתוח אחד');
-  assert.ok(app(one).indexOf('fa-hourglass-half"></i> תעודת חזרה אחת ממתינה') < app(one).indexOf('ניהול תעודות'), 'שורות המצב מעל ניהול התעודות');
+  assert.ok(amber('חזרה אחת מחכה לזיכוי', app(one)), 'ממתינה אחת');
+  assert.ok(rose('חזרה אחת עם פער בזיכוי', app(one)), 'פער פתוח אחד');
+  assert.ok(app(one).indexOf('fa-hourglass-half"></i> חזרה אחת מחכה') < app(one).indexOf('ניהול תעודות'), 'שורות המצב מעל ניהול התעודות');
 
   const many = setup([PENDING, Object.assign({}, PENDING, { id: 'ret-pending-2', timestamp: Date.UTC(2026, 8, 27, 8, 0), date: '2026-09-27', docDate: '2026-09-27' }),
     VERIFIED_GAP, Object.assign({}, VERIFIED_GAP, { id: 'ret-gap-2' })]);
   many.run('renderReceiptsHistory()');
-  assert.ok(amber('2 תעודות חזרה ממתינות לאימות זיכוי', app(many)), 'שתיים ממתינות');
-  assert.ok(rose('2 תעודות חזרה עם פער פתוח בזיכוי', app(many)), 'שני פערים');
+  assert.ok(amber('2 חזרות מחכות לזיכוי', app(many)), 'שתיים ממתינות');
+  assert.ok(rose('2 חזרות עם פער בזיכוי', app(many)), 'שני פערים');
   assert.ok(!app(many).includes('ממתינים לאימות זיכוי'), 'הנוסח הישן של מסך החזרות נעלם');
 
   // הכול אומת בלי פער — אין שורות מצב בכלל
   const clean = setup([VERIFIED_OK]);
   clean.run('renderReceiptsHistory()');
-  assert.ok(!app(clean).includes('ממתינה לאימות זיכוי</div>') && !app(clean).includes('פער פתוח בזיכוי</div>'));
+  assert.ok(!app(clean).includes('מחכה לזיכוי</div>') && !app(clean).includes('פער בזיכוי</div>'));
   assert.ok(!app(clean).includes('כל הזיכויים אומתו'), 'וגם לא השורה הירוקה של המסך הישן');
   // סינון "ממתינות לזיכוי" מסתיר כרטיסים — אבל שורות המצב סופרות את כל התעודות
   const filtered = setup(undefined, { filter: 'credit' });
   filtered.run('renderReceiptsHistory()');
   const f = app(filtered);
   assert.ok(f.includes('data-id="ret-pending"') && !f.includes('data-id="ret-ok"') && !f.includes('data-id="ret-gap"'), 'במסנן רואים רק את הממתינות');
-  assert.ok(amber('תעודת חזרה אחת ממתינה לאימות זיכוי', f) && rose('תעודת חזרה אחת עם פער פתוח בזיכוי', f), 'אבל המספרים אינם תלויים במסנן');
+  assert.ok(amber('חזרה אחת מחכה לזיכוי', f) && rose('חזרה אחת עם פער בזיכוי', f), 'אבל המספרים אינם תלויים במסנן');
 });
 
 test('"ניהול תעודות": מחיקת כל היסטוריית החזרות יושבת שם, שואלת קודם ומוחקת את אוסף החזרות', async () => {
@@ -412,7 +412,7 @@ test('renderReturnsHistory ו-rvOrigin אינם קיימים עוד — ו"retur
 test('אישור וביטול אימות מתוך המסך המאוחד מציירים אותו מחדש במקום — בלי לעבור מסך ובלי רענון ידני', async () => {
   const c = setup();
   c.run("setView('receiptsHistory')");
-  assert.ok(app(c).includes('data-role="rv-approve" data-id="ret-pending"') && app(c).includes('תעודת חזרה אחת ממתינה לאימות זיכוי'));
+  assert.ok(app(c).includes('data-role="rv-approve" data-id="ret-pending"') && app(c).includes('חזרה אחת מחכה לזיכוי'));
   // "אישור" → חלון → אישור → markReturnVerified
   c.click('rv-approve', 'ret-pending');
   assert.equal(json(c, 'testConfirms.length'), 1);
@@ -421,24 +421,24 @@ test('אישור וביטול אימות מתוך המסך המאוחד מציי
   let html = app(c);
   const pendingCard = html.slice(html.indexOf('data-id="ret-pending"') - 400, html.indexOf('data-id="ret-pending"') + 2400);
   assert.ok(!html.includes('data-role="rv-approve" data-id="ret-pending"'), 'כפתור האישור נעלם מהכרטיס');
-  assert.ok(pendingCard.includes('<i class="fa-solid fa-circle-check"></i> אומתה'), 'הכרטיס ירוק — "אומתה"');
-  assert.ok(!html.includes('ממתינה לאימות זיכוי</div>'), 'שורת המצב הכתומה נעלמה — אין ממתינות');
+  assert.ok(pendingCard.includes('<i class="fa-solid fa-circle-check"></i> זוכתה'), 'הכרטיס ירוק — "זוכתה"');
+  assert.ok(!html.includes('מחכה לזיכוי</div>'), 'שורת המצב הכתומה נעלמה — אין ממתינות');
   assert.ok(html.includes('data-role="uncredit" data-id="ret-pending"') && html.includes('data-role="rv-open" data-id="ret-pending"'), 'ובמקומה — עריכת אימות וביטול');
-  assert.ok(html.includes('מאזן הזיכויים') || html.includes('הספק חייב לך ₪'), 'באנר המאזן חושב מחדש עם התעודה שאומתה');
+  assert.ok(html.includes('זיכויי החזרות') || html.includes('הספק חייב לך ₪'), 'באנר המאזן חושב מחדש עם התעודה שאומתה');
   // ביטול אימות → חלון → אישור → clearReturnVerification
   c.click('uncredit', 'ret-pending');
   assert.equal(json(c, 'testConfirms.length'), 2);
-  assert.equal(json(c, 'testConfirms[1].title'), 'ביטול אימות');
+  assert.equal(json(c, 'testConfirms[1].title'), 'פתיחה מחדש');
   await c.run('testConfirms[1].cb()');
   html = app(c);
   assert.equal(c.run('currentView'), 'receiptsHistory');
   assert.ok(html.includes('data-role="rv-approve" data-id="ret-pending"') && html.includes('data-role="ret-resend" data-id="ret-pending"'), 'הכרטיס חזר להיות ממתין — עם אישור ושליחה חוזרת');
-  assert.ok(html.includes('תעודת חזרה אחת ממתינה לאימות זיכוי'), 'ושורת המצב הכתומה חזרה');
+  assert.ok(html.includes('חזרה אחת מחכה לזיכוי'), 'ושורת המצב הכתומה חזרה');
   // גם הסימון הישן (markCredited) מצייר את המסך המאוחד
   await c.run("markCredited('ret-pending', true)");
-  assert.ok(!app(c).includes('data-role="rv-approve" data-id="ret-pending"') && !app(c).includes('ממתינה לאימות זיכוי</div>'));
+  assert.ok(!app(c).includes('data-role="rv-approve" data-id="ret-pending"') && !app(c).includes('מחכה לזיכוי</div>'));
   await c.run("markCredited('ret-pending', false)");
-  assert.ok(app(c).includes('data-role="rv-approve" data-id="ret-pending"') && app(c).includes('תעודת חזרה אחת ממתינה לאימות זיכוי'));
+  assert.ok(app(c).includes('data-role="rv-approve" data-id="ret-pending"') && app(c).includes('חזרה אחת מחכה לזיכוי'));
   // מסך אחר אינו נדרס: אימות שמתבצע כשאיננו במסך התעודות (למשל מתוך מסך האימות המלא) לא מצייר את ההיסטוריה עליו
   c.run("currentView = 'receiving'; $('app').innerHTML = '<div id=\"marker\">מסך הקליטה</div>'");
   await c.run("markReturnVerified('ret-pending', " + SENT_EX + ')');
@@ -446,8 +446,8 @@ test('אישור וביטול אימות מתוך המסך המאוחד מציי
   assert.equal(json(c, "returns.find(x => x.id === 'ret-pending').credited"), true, 'אבל האימות עצמו נרשם');
   // וכשחוזרים למסך המאוחד — רואים את התוצאה: אין ממתינות, ובמאזן נשאר רק הפער של ret-gap
   c.run("setView('receiptsHistory')");
-  assert.ok(!app(c).includes('data-role="rv-approve" data-id="ret-pending"') && !app(c).includes('ממתינה לאימות זיכוי</div>'));
-  assert.ok(app(c).includes('הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + '</div>'), 'המאזן: רק הפער הפתוח של התעודה השלישית');
+  assert.ok(!app(c).includes('data-role="rv-approve" data-id="ret-pending"') && !app(c).includes('מחכה לזיכוי</div>'));
+  assert.ok(app(c).includes('הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + ' על חזרות</div>'), 'המאזן: רק הפער הפתוח של התעודה השלישית');
 });
 
 test('מחיקת תעודה מתוך המסך המאוחד: גיבוי לסל המחזור, והענן שמחזיר את הרשימה בלעדיה מצייר את המסך מחדש (שומר onSnapshot)', async () => {
@@ -476,17 +476,17 @@ test('מחיקת תעודה מתוך המסך המאוחד: גיבוי לסל ה
   assert.ok(!html.includes('data-id="ret-pending"'), 'הכרטיס שנמחק נעלם מהמסך בלי רענון ידני');
   assert.ok(html.includes('data-id="ret-ok"') && html.includes('data-id="ret-gap"'), 'השתיים האחרות נשארו');
   assert.ok(html.indexOf('data-id="ret-ok"') < html.indexOf('data-id="ret-gap"'), 'ובסדר הנכון');
-  assert.ok(!html.includes('ממתינה לאימות זיכוי</div>') && html.includes('תעודת חזרה אחת עם פער פתוח בזיכוי'), 'שורות המצב חושבו מחדש');
-  assert.ok(html.includes('הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + '</div>'), 'וגם מאזן הזיכויים');
+  assert.ok(!html.includes('מחכה לזיכוי</div>') && html.includes('חזרה אחת עם פער בזיכוי'), 'שורות המצב חושבו מחדש');
+  assert.ok(html.includes('הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + ' על חזרות</div>'), 'וגם מאזן הזיכויים');
   // הענן מחזיר רשימה ריקה — מסך ריק, עדיין תחת הכותרת המאוחדת
   cloud.push([]);
   assert.ok(app(c).includes('היסטוריית תעודות</h2>') && app(c).includes('אין תעודות עדיין') && !app(c).includes('ניהול תעודות'));
   // עדכון מהענן כשאנחנו בלשונית החזרות — מצייר אותה (הבאנר האדום מופיע); במסך אחר — לא נוגע
   c.run("setView('returns')");
-  assert.ok(!app(c).includes('יש תעודת חזרות פתוחה לאימות'));
+  assert.ok(!app(c).includes('חזרה אחת מחכה לזיכוי'));
   cloud.push([PENDING]);
   assert.equal(c.run('currentView'), 'returns');
-  assert.ok(app(c).includes('יש תעודת חזרות פתוחה לאימות') && app(c).includes('data-role="ret-history"'), 'לשונית החזרות צוירה מחדש עם הבאנר');
+  assert.ok(app(c).includes('חזרה אחת מחכה לזיכוי') && app(c).includes('data-role="ret-history"'), 'לשונית החזרות צוירה מחדש עם הבאנר');
   c.run("currentView = 'receiving'; $('app').innerHTML = '<div id=\"marker\">מסך הקליטה</div>'");
   cloud.push([PENDING, VERIFIED_OK]);
   assert.equal(app(c), '<div id="marker">מסך הקליטה</div>', 'מסך הקליטה לא נדרס');
@@ -502,7 +502,7 @@ test('v123: בכרטיס מאומת יש כפתור "בטל אימות" אחד �
   for (const id of ['ret-ok', 'ret-gap']) {
     const card = c.run("returnCardInReceipts(returns.find(x => x.id === '" + id + "'))");
     assert.equal((card.match(/data-role="uncredit"/g) || []).length, 1, id + ': כפתור ביטול אימות אחד');
-    assert.ok(card.includes('<i class="fa-solid fa-rotate-left"></i> בטל אימות — פתח מחדש לתיקון'), id + ': עם טקסט שמסביר');
+    assert.ok(card.includes('<i class="fa-solid fa-rotate-left"></i> פתח מחדש לתיקון</button>'), id + ': עם טקסט שמסביר');
     assert.ok(!card.includes('title="בטל אימות"'), id + ': האייקון הבודד ירד');
     assert.ok(card.indexOf('data-role="rv-open"') < card.indexOf('data-role="uncredit"'), id + ': מתחת לפעולה הראשית');
     assert.ok(card.indexOf('data-role="uncredit"') < card.indexOf('data-role="ret-edit-items"'), id + ': ולפני עריכת הפריטים');
@@ -512,7 +512,7 @@ test('v123: בכרטיס מאומת יש כפתור "בטל אימות" אחד �
   // והכפתור עדיין חי: שואל קודם, ואז פותח מחדש
   c.click('uncredit', 'ret-ok');
   assert.equal(json(c, 'testConfirms.length'), 1);
-  assert.equal(json(c, 'testConfirms[0].title'), 'ביטול אימות');
+  assert.equal(json(c, 'testConfirms[0].title'), 'פתיחה מחדש');
 });
 
 test('תפריט תנובה שומר את הקליטה במעבר להחזרות ובחזרה ומציג התראה פעילה', () => {

@@ -95,7 +95,7 @@ test('v143: a field the second strong read accepted is simply not a dispute, and
   const view = html(c);
   assert.doesNotMatch(view, /שתי הסריקות של הצילום|הסריקות נחלקו על השורה|קריאה רביעית|הוכרעו מול המאגר/);
   const status = c.run('tnuvaPaperStatusHtml()');
-  assert.match(status, /התעודה נקראה ואומתה/);
+  assert.match(status, /התעודה נקראה והסכום תואם/);
   assert.doesNotMatch(status, notice);
   // פרטי הפענוח של הקליטה: הקריאה הרביעית ברשימת הניסיונות, ומה התקבל בה — הערך של הקריאה שנבחרה.
   const details = history(c);

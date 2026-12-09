@@ -221,7 +221,7 @@ test('v142 with 141: a cut header, no number, a credit by its minus sign and a d
     assert.doesNotMatch(c.run('JSON.stringify(receiptPaperScanProblems)'), /סוג התעודה|כותרת/, docType);
     assert.equal(c.run('receiptNoteTotal'), 34.7, docType + ': the paper amount was adopted');
     const status = c.run('tnuvaPaperStatusHtml()');
-    assert.match(status, /התעודה נקראה ואומתה/, docType);
+    assert.match(status, /התעודה נקראה והסכום תואם/, docType);
     assert.match(status, notice, docType + ': the single-read notice (142) stays');
     const a = JSON.parse(c.run('JSON.stringify(receiptPriceAudit())'));
     assert.equal(a.complete, true, docType + ': the price review is complete without a header (141)');

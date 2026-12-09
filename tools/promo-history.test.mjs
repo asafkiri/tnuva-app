@@ -67,7 +67,7 @@ test('automatic trash recovery restores August credit once and keeps it out of c
   const n=c.commits.length;
   await c.run('promoAutoCleanup(true)'); assert.equal(c.commits.length,n);
   const html=c.run('supplierPaymentModeCardsHtml(receiptRangeData("2026-08-01","2026-08-31"))');
-  assert.match(html,/כולל זיכוי צפוי במרכזת/); assert.doesNotMatch(html,/אין זיכויי מבצע פתוחים/);
+  assert.match(html,/הורדה הנחת סוף חודש ₪10\.64/); assert.doesNotMatch(html,/bg-emerald-50/);
 });
 
 test('the original hole: a month-end promotion defined after the receipts were saved survives the cleanup',async()=>{
@@ -201,12 +201,12 @@ test('archive load/read failure shows a waiting message instead of a misleading 
   await c.run('promoAutoCleanup()');
   c.run("currentView='receiptsHistory'; document.getElementById('rcFrom').value='2026-08-01'; document.getElementById('rcTo').value='2026-08-31';");
   const n=c.callbacks.length; c.run('calcReceiptRange(false)');
-  assert.match(c.node('rcRangeResult').innerHTML,/היסטוריית המבצעים טרם נטענה/);
+  assert.match(c.node('rcRangeResult').innerHTML,/המבצעים לא נטענו/);
   assert.equal(c.callbacks.length,n);
   c.context.failRead=false; await c.run('promoAutoCleanup(true)');
   c.run('calcReceiptRange()');
-  assert.doesNotMatch(c.node('rcRangeResult').innerHTML,/טרם נטענה|טוען את היסטוריית/);
-  assert.match(c.node('rcRangeResult').innerHTML,/תעודות קליטה/);
+  assert.doesNotMatch(c.node('rcRangeResult').innerHTML,/לא נטענו|טוען מבצעים/);
+  assert.match(c.node('rcRangeResult').innerHTML,/קליטה אחת|\d+ קליטות/);
 });
 
 test('old backups preserve an absent archive; new backups restore the archived terms',async()=>{

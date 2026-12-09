@@ -28,7 +28,7 @@ const status = c => c.run('tnuvaPaperStatusHtml()');
 test('v142: a lone read the new service marks unverified shows a notice that does not block receiving', async () => {
   const c = await scanned({ serviceVersion: 18, consensus: { ...lone, escalationSelected: false, unverifiedSingleRead: true }, scanAudit: loneAudit });
   assert.equal(c.run('receiptPaperScanState'), 'ok', 'the paper itself still closes');
-  assert.match(status(c), /התעודה נקראה ואומתה/);
+  assert.match(status(c), /התעודה נקראה והסכום תואם/);
   assert.match(status(c), notice);
   c.run('renderReceiving()');
   assert.match(c.node('app').innerHTML, notice);
@@ -81,7 +81,7 @@ test('v142: a normal two-read scan, or a lone read that has a witness, shows no 
   ]) {
     const c = await scanned(paper);
     assert.equal(c.run('receiptPaperScanState'), 'ok', label);
-    assert.match(status(c), /התעודה נקראה ואומתה/, label);
+    assert.match(status(c), /התעודה נקראה והסכום תואם/, label);
     assert.doesNotMatch(status(c), notice, label);
   }
 });

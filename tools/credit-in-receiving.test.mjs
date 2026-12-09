@@ -145,7 +145,7 @@ test('saving it as a returns paper takes it out of the receiving, which goes on 
   assert.equal(json(c, 'aiScanDocuments.length'), 2);
   assert.equal(c.run('receiptPaperScanState'), 'ok', json(c, 'receiptPaperScanProblems').join(' | '));
   assert.equal(c.requests.length, requests, 'בלי קריאה נוספת לשירות — שתי התעודות האחרות מאותה קריאה');
-  assert.match(json(c, 'testToasts').at(-1), /תעודת החזרות נשמרה ואומתה ✓ · חשבונית הזיכוי יצאה מהקליטה/);
+  assert.match(json(c, 'testToasts').at(-1), /תעודת החזרות נשמרה וזוכתה ✓ · חשבונית הזיכוי יצאה מהקליטה/);
   assert.equal(c.run('retPaperFromReceivingHtml()'), '', 'הכפתור לא נשאר');
   const a = json(c, 'receiptPriceAudit()');
   assert.equal(a.complete, true, 'בדיקת המחירים של שתי התעודות רצה לבד');
@@ -173,7 +173,7 @@ test('a receiving kept on the phone from before 170, with the paper already save
   c.run(`const hit = retPaperReceivingCandidates()[0]; returns = [Object.assign({ id: 'saved-169' }, retPaperRecord(hit.st, 'saved-169'))];`);
   const card = problems(c);
   assert.ok(card.includes('data-credit-saved="2"'));
-  assert.match(text(card), /תעודה 3 כבר נשמרה כתעודת חזרות · ₪337\.00 · אומתה/);
+  assert.match(text(card), /תעודה 3 כבר נשמרה כתעודת חזרות · ₪337\.00 · זוכתה/);
   assert.match(text(card), /נשאר רק להוציא אותה מהקליטה: הקליטה תמשיך עם 2 התעודות האחרות, מאותה קריאה, בלי לצלם שוב\./);
   assert.ok(card.includes('data-role="rc-credit-drop" data-doc="2"'));
   assert.ok(!card.includes('rc-credit-to-returns'), '"שמור" לא נשאר על נייר שכבר נשמר');
@@ -268,8 +268,8 @@ test('what counts as a credit note: the title, or a minus on "סהכ חייב מ
   assert.equal(json(vat, 'aiScanResponse.scan.documents.map(tnuvaScanDocIsCredit)')[0], false);
 });
 
-test('the version (172: main menu), including the service worker note', () => {
+test('the version (173: simpler wording), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '172'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 172 — /);
+  assert.match(html, /const APP_VERSION = '173'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 173 — /);
 });

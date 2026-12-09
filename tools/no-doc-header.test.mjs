@@ -128,7 +128,7 @@ test('a document-level review gives each row its real reason, not "partial decod
   assert.equal(a.complete, false);
   assert.equal(a.rows.length, 4);
   assert.ok(a.rows.every(r => r.capability === 'partial' && /^התעודה כוללת החזרות/.test(r.reason)));
-  assert.doesNotMatch(view(c), /הפענוח חלקי או חסר עמוד/);
+  assert.doesNotMatch(view(c), /הקריאה חלקית או שחסר עמוד/);
 });
 
 test('a reason shared by every row is said once, and unchecked prices never read as "0 match"', async () => {
@@ -138,8 +138,8 @@ test('a reason shared by every row is said once, and unchecked prices never read
   assert.equal(a.complete, false);
   assert.equal(a.documents[0].summaryPending, true);
   const html = view(c), help = c.run('receiptPriceSummaryHelpHtml(receiptPriceAudit(), true)');
-  assert.match(help, /כל 4 השורות: הפענוח חלקי או חסר עמוד\/מסמך/);
-  assert.equal((help.match(/הפענוח חלקי או חסר עמוד/g) || []).length, 1);
+  assert.match(help, /כל 4 השורות: הקריאה חלקית או שחסר עמוד/);
+  assert.equal((help.match(/הקריאה חלקית או שחסר עמוד/g) || []).length, 1);
   assert.doesNotMatch(html, /המחיר תואם ב־0 מתוך 4/);
   assert.match(html, /4 מתוך 4 שורות לא נבדקו/);
 });

@@ -94,7 +94,7 @@ const marks = c => review(c).docs.map(d => d.lines.map(l => l.mark + (l.got ? ':
 const list = c => json(c, 'receiptList.map(l => l.productId + " " + l.qty)');
 const draft = c => JSON.parse(c.storage.get('tn_receipt_draft'));
 const pick = (c, row, product) => { const ok = c.run(`receiptPickRowProduct(0, ${row}, ${JSON.stringify(product)})`); runQueued(c); return ok; };
-const OLD_TOAST = /צריך להשלים את זיהוי המוצרים ובדיקת הפענוח לפני אישור הכמויות/;
+const OLD_TOAST = /צריך להשלים את זיהוי המוצרים ובדיקת התעודה לפני אישור הכמויות/;
 
 // תעודה במבנה של 10.11: 11 שורות, 7 החלטות — 5 זיהויים לפי המחיר, מחלוקת אחת, ושורה אחת בלי מוצר (tools/long-receipt-fixture.mjs)
 async function longScanned(intent = 'lines') {
@@ -124,7 +124,7 @@ test('1. שורה אחת בלי מוצר: נשארים במסך הקליטה ע�
   assert.match(card, /מיד אחרי זה הבדיקה שורה-שורה נפתחת לבד, וממשיכים לקלוט את הסחורה\./);
   assert.match(card, /שום דבר לא חסר — עוד לא נספר כלום\.$/);
   assert.doesNotMatch(card, /מה שכבר נסרק נשמר/, 'לא נסרק דבר');
-  assert.doesNotMatch(screen(c), /לא נסרקה אף יחידה|חסר ₪|התעודה נקראה ואומתה|הגיע בדיוק מה שכתוב בתעודה/);
+  assert.doesNotMatch(screen(c), /לא נסרקה אף יחידה|חסר ₪|התעודה נקראה והסכום תואם|הגיע בדיוק מה שכתוב בתעודה/);
   assert.deepEqual(roles(c).filter(r => r.startsWith('rc-quantity')), [], 'כפתורי הבדיקה אינם מוצגים עד שהמוצר נבחר');
   for (const role of ['rowfix-pick', 'rowfix-search', 'rowfix-scan', 'rowfix-new']) assert.ok(roles(c).includes(role), role);
   const page = app(c);
@@ -384,8 +384,8 @@ test('11. שתי תעודות, והשורה בלי מוצר בשנייה: "2 ה�
   assert.equal(gateCard(c), '');
 });
 
-test('12. הגרסה (172: תפריט ראשי), כולל ההערה ב-service worker', () => {
+test('12. הגרסה (173: פשוט יותר), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'), sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '172';/);
-  assert.match(sw, /^\/\/ גרסה 172 — /);
+  assert.match(html, /const APP_VERSION = '173';/);
+  assert.match(sw, /^\/\/ גרסה 173 — /);
 });

@@ -226,7 +226,7 @@ for(const s of suppliers) {
   test(s+': storage failure warns and preserves the last complete draft, including paid source',async()=>{
     const a=runtime(s);await a.scan();a.context.persist=(k,v)=>a.storage.set(k,v);a.toasts.length=0;
     a.run(`localStorage.setItem=(k,v)=>{if(JSON.parse(v).aiScan)throw Error('QuotaExceededError');persist(k,v)};saveReceiptDraft()`);
-    assert.equal(a.toasts.length,1);assert.match(a.toasts[0],/אין מקום לפענוח/);const b=reload(s,a);assert.equal(raw(b),1);
+    assert.equal(a.toasts.length,1);assert.match(a.toasts[0],/לא נשמרו במכשיר — אין מקום\./);const b=reload(s,a);assert.equal(raw(b),1);
     assert.equal(b.run('receiptList.length'),1);assert.equal(b.run('receiptPaperScanState'),'ok');
     b.run('finishReceipt()');assert.equal(scanCount(b),0);
   });

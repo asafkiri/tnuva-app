@@ -42,14 +42,14 @@ test('בתוך התעודה: חוסר ועודף באותו מחיר ליחיד�
   r.run(`receipts = [paperOf(mkRc('rc', '28', [[P.MOCHA, 0, 6], [P.VANILLA, 4, 0]]))];`);
   assert.deepEqual(state(r, 0), { open: true, short: ['mocha:2'], over: [], groups: [['xin|440', 4, 'mocha:4', 'vanilla:4']], external: [], payable: 17.6 });
   const html = renderHistory(r);
-  const box = strip(html.slice(html.indexOf('קיזוז פנימי אוטומטי'), html.indexOf('</div>', html.indexOf('לא נכון?'))));
-  assert.equal(box, 'קיזוז פנימי אוטומטי — חוסר ועודף באותו מחיר ליחידה 4 × מוקה ליטר ⇄ 4 × וניל ליטר · ₪4.40 ליח׳ · ₪17.60 בטל הכסף זהה, ולכן השורות התקזזו לבד ואינן מופחתות מהתשלום. לא נכון? בטל — החוסר והעודף יחזרו להיות פתוחים ולא יקוזזו שוב לבד.');
+  const box = strip(html.slice(html.indexOf('קיזוז אוטומטי — חוסר ועודף'), html.indexOf('</div>', html.indexOf('לא נכון?'))));
+  assert.equal(box, 'קיזוז אוטומטי — חוסר ועודף באותו מחיר 4 × מוקה ליטר ⇄ 4 × וניל ליטר · ₪4.40 ליח׳ · ₪17.60 בטל אותו מחיר — התקזזו לבד ולא יורדים מהתשלום. לא נכון? לחץ "בטל".');
   assert.match(html, /data-role="rc-offset-cancel" data-id="rc" data-group="xin\|440"/);
   assert.deepEqual(diffRows(html), ['חסר: מוקה ליטר | 2 יח׳ · ₪8.80'], 'רק היתרה נשארת שורת הפרש');
   // כמות שווה — התעודה מאוזנת, והסטטוס אומר איך
   r.run(`receipts = [paperOf(mkRc('rc', '28', [[P.MOCHA, 0, 6], [P.VANILLA, 6, 0]]))];`);
   assert.deepEqual(state(r, 0), { open: false, short: [], over: [], groups: [['xin|440', 6, 'mocha:6', 'vanilla:6']], external: [], payable: 26.4 });
-  assert.ok(strip(renderHistory(r)).includes('אומתה · קיזוז פנימי'));
+  assert.ok(strip(renderHistory(r)).includes('תקינה · קיזוז פנימי'));
 });
 
 test('מחיר שנבדל באגורה אינו מתקזז, ושורת פיקדון מתקזזת לפי מחיר רק בתוך התעודה', async () => {
@@ -72,7 +72,7 @@ test('"בטל" על הקיזוז הפנימי: החוסר והעודף חוזר�
   assert.deepEqual(state(r, 0), { open: true, short: ['mocha:6'], over: ['vanilla:6'], groups: [], external: [], payable: 0 });
   assert.match(r.toasts.at(-1), /הקיזוז בוטל — החוסר והעודף חזרו להיות פתוחים/);
   const html = renderHistory(r);
-  assert.ok(!html.includes('קיזוז פנימי אוטומטי'));
+  assert.ok(!html.includes('קיזוז אוטומטי — חוסר ועודף'));
   assert.equal((html.match(/data-role="rc-offset-choose"/g) || []).length, 2, 'שני "מצא קיזוז" — החוסר והעודף פתוחים');
   assert.equal(r.run('findOffsetMatch(receipts[0])'), null);
   assert.deepEqual(await sweep(r), [], 'הסריקה האוטומטית אינה מקזזת בתוך תעודה שבוטלה');
@@ -102,8 +102,8 @@ test('בין תעודות: מוצר אחר באותו מחיר מתקזז לבד
   const html = renderHistory(r);
   assert.ok(strip(html).includes('6 × וניל ליטר ⇄ 6 × מוקה ליטר — קוזז אוטומטית מול תעודה מ-27.9.2026 (אותו מחיר ליחידה ₪4.40)'), strip(html));
   assert.ok(strip(html).includes('6 × מוקה ליטר ⇄ 6 × וניל ליטר — קוזז אוטומטית מול תעודה מ-28.9.2026 (אותו מחיר ליחידה ₪4.40)'));
-  assert.ok(strip(html).includes('קיזוזים פעילים — כולל קיזוז אוטומטי'));
-  assert.equal((strip(html).match(/אומתה · קיזוז מול תעודה אחרת/g) || []).length, 2);
+  assert.ok(strip(html).includes('קיזוזים (כולל אוטומטי)'));
+  assert.equal((strip(html).match(/תקינה · קיזוז מול תעודה אחרת/g) || []).length, 2);
 });
 
 test('בין תעודות: הכמות המשותפת מתקזזת, היתרה נשארת, ועודף שגדל אחר כך מצטרף לאותה רשומה (בלי כפילות ובלי לולאה)', async () => {
@@ -138,7 +138,7 @@ test('זוג שבוטל — גם של שני מוצרים — אינו חוזר 
   assert.deepEqual(await sweep(r), []);
   assert.equal(state(r, 1).open, true);
   const html = strip(renderHistory(r));
-  assert.ok(html.includes('קיזוז מזוהה — ממתין לאישורך'));
+  assert.ok(html.includes('אפשר לקזז — לאשר?'));
   assert.ok(html.includes('קיזוז כזה בוטל בעבר, ולכן הוא לא מתבצע לבד.'));
   // מחוץ לחלון 9 התעודות — ההצעה אומרת זאת
   r.run(`receipts = [paperOf(mkRc('today', '28', [[P.VANILLA, 6, 0]]))].concat(Array.from({ length: 8 }, (_, i) => mkRc('f' + i, '2' + i, [[P.BUTTER, 1, 1]])), [paperOf(mkRc('old', '01', [[P.MOCHA, 0, 6]]))]);`);
@@ -194,14 +194,14 @@ test('הקליטה מתחילתה ועד הכרטיס: "יתקזז לבד בסי
   assert.equal(r.run('rcStep'), 'ai');
   let html = r.node('app').innerHTML;
   const preview = strip(html.slice(html.indexOf('data-price-offset-preview') + 'data-price-offset-preview'.length, html.indexOf('אלה הבעיות שנמצאו')));
-  assert.equal(preview, '> יתקזז לבד בסיום — חוסר ועודף באותו מחיר ליחידה 12 × גבינה א בדיקה ⇄ 12 × חלב ב בדיקה · ₪5.00 ליח׳ הכסף זהה, ולכן הכמות המשותפת לא תופחת מהתשלום; יתרה, אם יש, נשארת חוסר או עודף. אפשר לבטל אחר כך בכרטיס התעודה.');
+  assert.equal(preview, '> יתקזז לבד בסיום — חוסר ועודף באותו מחיר 12 × גבינה א בדיקה ⇄ 12 × חלב ב בדיקה · ₪5.00 ליח׳ אותו מחיר — לא יורד מהתשלום. אם נשאר עוד — הוא חוסר או עודף. אפשר לבטל בכרטיס התעודה.');
   assert.ok(strip(html).includes('גבינה א בדיקה חסר 12 יח׳'), 'החוסר עצמו עדיין מוצג כממצא');
   assert.ok(strip(html).includes('חלב ב בדיקה עודף 12 יח׳'));
   r.click('ai-confirm-findings');
   r.run('aiApplyInvoiceResult()');
   const summary = strip(r.node('rsBody').innerHTML);
-  assert.ok(summary.includes('קיזוז פנימי אוטומטי — חוסר ועודף באותו מחיר ליחידה 12 × גבינה א בדיקה ⇄ 12 × חלב ב בדיקה · ₪5.00 ליח׳ · ₪60.00 הכסף זהה, ולכן הכמות הזאת אינה מופחתת מהתשלום. אפשר לבטל אחר כך בכרטיס התעודה.'), summary);
-  assert.ok(!summary.includes('נשמר עם הפרשים'), 'התעודה מאוזנת');
+  assert.ok(summary.includes('קיזוז אוטומטי — חוסר ועודף באותו מחיר 12 × גבינה א בדיקה ⇄ 12 × חלב ב בדיקה · ₪5.00 ליח׳ · ₪60.00 אותו מחיר — לא יורד מהתשלום. אפשר לבטל בכרטיס התעודה.'), summary);
+  assert.ok(!summary.includes('יש הפרשים'), 'התעודה מאוזנת');
   assert.ok(summary.includes('לתשלום ללא מע״מ ₪72.00'), summary);
   await r.run('confirmReceipt()');
   const saved = r.writes.slice().reverse().find(w => w && w.data && Array.isArray(w.data.items));
@@ -211,6 +211,6 @@ test('הקליטה מתחילתה ועד הכרטיס: "יתקזז לבד בסי
   r.context.savedRc = { ...saved.data, id: 'rc1' };
   r.run("receipts = [savedRc]; receiptHistoryFilter = 'all'; renderReceiptsHistory()");
   html = strip(r.node('app').innerHTML);
-  assert.ok(html.includes('אומתה · קיזוז פנימי'));
-  assert.ok(html.includes('קיזוז פנימי אוטומטי — חוסר ועודף באותו מחיר ליחידה 12 × גבינה א בדיקה ⇄ 12 × חלב ב בדיקה · ₪5.00 ליח׳ · ₪60.00 בטל'));
+  assert.ok(html.includes('תקינה · קיזוז פנימי'));
+  assert.ok(html.includes('קיזוז אוטומטי — חוסר ועודף באותו מחיר 12 × גבינה א בדיקה ⇄ 12 × חלב ב בדיקה · ₪5.00 ליח׳ · ₪60.00 בטל'));
 });

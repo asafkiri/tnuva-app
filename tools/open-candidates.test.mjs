@@ -163,7 +163,7 @@ test('a reason that belongs to the whole paper is not phrased as a task for the 
   const page = view(c);
   assert.match(page, /<span role="status">בדיקת המחירים עדיין לא הושלמה · 3 מתוך 3 שורות לא נבדקו<\/span>/);
   assert.match(page, /data-price-next>אי אפשר להשלים את הבדיקה \(הסיבה למטה\)\. האישורים שכבר נתת נשמרו/);
-  assert.match(page, /כל 3 השורות: הפענוח חלקי או חסר עמוד\/מסמך/);
+  assert.match(page, /כל 3 השורות: הקריאה חלקית או שחסר עמוד/);
   assert.match(page, /אין כאן מה לעשות עכשיו: את ההנחה בתעודה הזאת אי אפשר לשייך למוצרים אוטומטית/);
   assert.doesNotMatch(page, /נשאר ל|תושלם לבד/);
 });
