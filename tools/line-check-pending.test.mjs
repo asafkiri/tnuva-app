@@ -460,7 +460,7 @@ test('8. בלי תעודה, ומצלמים אותה באמצע: מה שנסרק 
   // "יש תעודה? צלם אותה" — מסך הצילום, והספירה נשמרת
   click(c, { linePaper: 'photo' });
   assert.equal(modalOpen(c), false); assert.equal(c.run('receiptEntryMode'), 'photo'); assert.equal(c.run('receiptPhotoCaptureOpen'), true);
-  assert.match(strip(app(c)), /שלב 1 · צילום תעודה[\s\S]*20 יח׳ כבר נסרקו — הם יסומנו ברשימה כשהתעודה תיקרא\. התחל בדיקה שורה-שורה/);
+  assert.match(strip(app(c)), /צילום תעודה[\s\S]*20 יח׳ כבר נסרקו — הם יסומנו ברשימה כשהתעודה תיקרא\. התחל בדיקה שורה-שורה/);
   assert.deepEqual(list(c), ['milk 17', 'pudding 2', 'cream 1']);
   // מצלמים (כאן: הצילומים מוכנים), ו"התחל בדיקה שורה-שורה"
   c.run(`aiScanDocuments = ${pages}; renderReceiving()`);
@@ -632,10 +632,10 @@ test('12. בדיקה שסומנו בה שורות אינה מוחלפת כשהת
   await q.release();
 });
 
-test('13. הגרסה (171: מבצע עם יותר מוצרים קובע), כולל ההערה ב-service worker; "סריקת מוצרים" אינה נבחרת עוד בשום מסך', () => {
+test('13. הגרסה (172: תפריט ראשי), כולל ההערה ב-service worker; "סריקת מוצרים" אינה נבחרת עוד בשום מסך', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '171'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 171 — /);
+  assert.match(html, /const APP_VERSION = '172'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 172 — /);
   assert.doesNotMatch(html, /data-role="rc-count-by-scan"|מעבר לקליטה בסריקת מוצרים<|>התחל קליטת מוצרים</);
 });
 

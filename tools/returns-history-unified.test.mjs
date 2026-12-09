@@ -514,3 +514,43 @@ test('v123: בכרטיס מאומת יש כפתור "בטל אימות" אחד �
   assert.equal(json(c, 'testConfirms.length'), 1);
   assert.equal(json(c, 'testConfirms[0].title'), 'ביטול אימות');
 });
+
+test('תפריט תנובה שומר את הקליטה במעבר להחזרות ובחזרה ומציג התראה פעילה', () => {
+  const c = setup();
+  const tap = id => c.events.get(id + ':click')();
+  tap('brandHome');
+  assert.equal(c.node('homeMenu').hidden, false);
+  assert.match(app(c), /data-role="ret-history"/);
+  tap('segReceiving');
+  assert.equal(c.node('quickReturns').hidden, false);
+  assert.match(app(c), /<div hidden><button data-role="rc-photo-lines" disabled/);
+  c.run("receiptList = [{productId:'p-milk',name:'חלב',qty:2}]; receiptDocDate = '2026-12-08'; receiptPhotoCaptureOpen = true");
+  const draft = () => c.run('JSON.stringify([receiptList, receiptDocDate, returnsList])');
+  const before = draft();
+  tap('quickReturns');
+  assert.equal(c.run('currentView'), 'returns');
+  tap('quickReceiving');
+  tap('workReceipts');
+  tap('backToOrder');
+  assert.equal(c.run('currentView'), 'receiving');
+  tap('brandHome');
+  c.run('renderReceiving()');
+  assert.equal(c.node('draftHint').hidden, false);
+  assert.match(app(c), /data-role="ret-history"/);
+  assert.equal(draft(), before);
+});
+
+test('התעודות נפתחות מהתפריט ללא מסנן ישן ואינן כפולות בניהול', () => {
+  const c = setup(undefined, {filter:'done'});
+  const tap = id => c.events.get(id + ':click')();
+  tap('brandHome');
+  tap('btnHistory');
+  assert.equal(c.run('currentView'), 'receiptsHistory');
+  assert.equal(c.run('receiptHistoryFilter'), 'all');
+  assert.match(app(c), /data-id="ret-pending"/);
+  tap('brandHome');
+  tap('segManage');
+  assert.equal(c.node('workReceipts').hidden, true);
+  assert.doesNotMatch(app(c), /fa-folder-open/);
+  for (const role of ['rc-prices','rc-promos','rc-analysis']) assert.ok(app(c).includes('data-role="' + role + '"'));
+});

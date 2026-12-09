@@ -94,7 +94,7 @@ test('1. מסך הצילום: הבדיקה שורה-שורה ראשית, ומת�
   const html = app(c);
   assert.doesNotMatch(html, /rc-photo-start|התחל קליטת מוצרים/, 'v163: הסריקה בלי רשימה ירדה ממסך הצילום');
   assert.match(html, /<button data-role="rc-photo-lines"  class="[^"]*py-4[^"]*text-lg bg-indigo-600 text-white"/, 'הבדיקה שורה-שורה — הכפתור הראשי');
-  assert.match(strip(html), /התחל בדיקה שורה-שורה אפשר לסרוק מוצרים מיד — הרשימה תעלה לבד כשהתעודה תיקרא בלי לעבור שורה-שורה הכל הגיע כמו בתעודה לא הגיע כלום יש חוסרים או עודפים הבחירה תיפתח לבד כשהפענוח יסתיים הקלדת סכום ומספר פריטים ידנית/);
+  assert.match(strip(html), /התחל בדיקה שורה-שורה אפשר לסרוק מוצרים בזמן קריאת התעודה\. בלי לעבור שורה-שורה הכל הגיע כמו בתעודה לא הגיע כלום יש חוסרים או עודפים הבחירה תיפתח בסיום קריאת התעודה\. הקלדה ידנית או קליטה בלי תעודה הקלדת סכום ומספר פריטים ידנית/);
   for (const role of ['rc-photo-lines', 'rc-photo-all', 'rc-photo-none', 'rc-photo-differences']) assert.match(html, new RegExp('<button data-role="' + role + '"  class='), role + ' פעיל');
   assert.doesNotMatch(html, /rc-photo-quantity|הכמויות נבדקות ידנית|data-photo-counted/, 'הכפתור הישן ירד; בלי ספירה — בלי ההודעה עליה');
   c.run('aiScanDocuments[0].pages[0].orientationConfirmed = false; renderReceiving()');

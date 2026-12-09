@@ -271,7 +271,10 @@ before(async () => {
     // JsBarcode "מה־CDN" מוגש מקומית דרך route; כל השאר חסום
     res.setHeader('Content-Security-Policy', "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; connect-src 'self'; worker-src 'none'");
     if (req.url === '/') { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(pageHtml); }
-    else { res.statusCode = 404; res.end(); }
+    else if (/^\/(draft-handoff|local-receiving|shared-return-events)\.js$/.test(req.url)) {
+      res.setHeader('Content-Type', 'text/javascript');
+      res.end(fs.readFileSync(new URL('..' + req.url, import.meta.url)));
+    } else { res.statusCode = 404; res.end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   url = 'http://127.0.0.1:' + server.address().port;

@@ -121,6 +121,7 @@ try {
   const width = await p.evaluate(() => ({ scroll: document.scrollingElement.scrollWidth, client: document.scrollingElement.clientWidth }));
   assert.ok(width.scroll <= width.client + 1, 'בלי גלילה לצדדים: ' + JSON.stringify(width));
   // כפתור אחר במסך הקליטה — נעצר, עם השם של הכפתור כמו שהוא כתוב בפס
+  await p.click('#app .t-secondary > summary');
   await p.click('#app [data-role="rc-open-nodoc"]'); // "אין תעודה בכלל — קלוט…"
   assert.match((await toasts()).join(' | '), /הקליטה נעולה עד שהשמירה תאושר\. לחץ "בדוק ונסה לשמור שוב" בפס הכחול שלמעלה\./);
   assert.equal((await state()).pending, true, 'הלחיצה שנעצרה לא שינתה דבר');
