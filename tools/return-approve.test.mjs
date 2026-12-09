@@ -89,7 +89,7 @@ test('"אישור" רושם בדיוק את מה שהוחזר וסוגר את ה
   assert.equal(r.creditStatus, 'ok');
   assert.equal(json(c, 'returnsBalance().bal'), 0, 'אין חוב זיכוי פתוח');
   c.run('renderReceiptsHistory()');
-  assert.ok(c.run("$('app').innerHTML").includes('אומתה'), 'הכרטיס עובר לירוק');
+  assert.ok(c.run("$('app').innerHTML").includes('זוכתה'), 'הכרטיס עובר לירוק');
 });
 
 test('אישור זהה לחלוטין להקלדה ידנית של אותו סכום', () => {
@@ -238,7 +238,7 @@ test('התעודה השתנתה או אומתה בזמן שהחלון פתוח �
   gone.run('returns = []');
   gone.run('testConfirms[0].cb()');
   assert.equal(writesFor(gone).length, 0);
-  assert.match(json(gone, 'testToasts.at(-1)'), /כבר אומתה או הוסרה/);
+  assert.match(json(gone, 'testToasts.at(-1)'), /כבר זוכתה או נמחקה/);
 });
 
 test('תעודה שנפתחה מחדש אחרי אימות עם פער — האישור מנקה את כמויות הזיכוי הישנות בשורות', () => {

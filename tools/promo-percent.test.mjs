@@ -417,7 +417,7 @@ test('7. תעודה שנשמרה פתוחה: "מה לעשות עכשיו" — מ
   assert.match(c, /<span class="text-rose-600 font-black">מבצע בתעודה שלא קיים במערכת<\/span>/);
   assert.deepEqual([...c.matchAll(/<div data-paper-promo="([^"]+)" class="mt-1\.5 /g)].map(m => m[1]), ['oat', 'hazel']);
   assert.match(c, new RegExp('data-plain-action="paper_promo"><div class="text-\\[11px\\] font-black text-rose-600">מה לעשות עכשיו</div><div class="font-black text-slate-900 text-sm mt-0\\.5">בתעודה קיים מבצע על 2 מוצרים, שלא קיים במערכת · משקה שיבולת שועל 1 ליטר · משקה שיבולת שועל בטעם אגוזי לוז 1 ליטר · 15%</div>' +
-    '<div class="text-\\[11px\\] font-bold text-slate-600 mt-1">זו ההנחה שנשארה בתעודה כפער סכום \\(₪15\\.87\\)\\. אחרי "פתח מבצע" השורות עוברות למחיר המבצע, והפער נסגר\\.</div>' +
+    '<div class="text-\\[11px\\] font-bold text-slate-600 mt-1">פער של ₪15\\.87\\. "פתח מבצע" יסגור אותו\\.</div>' +
     '<button data-role="paper-promo-open" data-id="oat" data-receipt="' + rc.id + '" class="[^"]*">פתח מבצע</button></div>'));
   // "פתח מבצע" מהכרטיס
   const writesBefore = r.writes.length;
@@ -436,9 +436,9 @@ test('7. תעודה שנשמרה פתוחה: "מה לעשות עכשיו" — מ
   // התעודה השנייה, שרק אחד מהמוצרים בה: השורה שלו במחיר המבצע, ונסגרה
   assert.deepEqual([added[2].data.status, added[2].data.unresolvedAmountGap, added[2].data.items.find(l => l.productId === 'hazel').promoPct], ['ok', 0, 15]);
   assert.deepEqual(json(r, 'receipts.map(x => [x.status, x.unresolvedAmountGap])'), [['ok', 0], ['ok', 0]]);
-  assert.equal(r.toasts.at(-1), 'המבצע נפתח: משקה 15% · ₪8.82 · 15% · 2 תעודות אומתו ✓');
+  assert.equal(r.toasts.at(-1), 'המבצע נפתח: משקה 15% · ₪8.82 · 15% · 2 תעודות נסגרו ✓');
   const done = card(r, rc.id);
-  assert.match(done, /<i class="fa-solid fa-circle-check"><\/i> אומתה<\/span>/);
+  assert.match(done, /<i class="fa-solid fa-circle-check"><\/i> תקינה<\/span>/);
   assert.doesNotMatch(done, /data-paper-promo|paper-promo-open|data-plain-action|הפרשים מול התעודה/);
   assert.deepEqual(json(r, 'receipts.map(x => savedReceiptPaperPromos(x).length)'), [0, 0]);
   // מבצע שאינו סוגר את הפער לאגורה אינו משנה את התעודה: 18% במקום 15%
@@ -610,8 +610,8 @@ test('11. מסך ההשוואה אומר תמיד את האחוז של בדיק�
   cf.run('aiScanBusy = false');
 });
 
-test('10. הגרסה (172), כולל ההערה ב-service worker', () => {
+test('10. הגרסה (173), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(process.env.RECEIPT_TEST_APP || new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '172'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 172 — /);
+  assert.match(html, /const APP_VERSION = '173'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 173 — /);
 });

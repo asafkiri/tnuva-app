@@ -94,7 +94,7 @@ test('1. מסך הצילום: הבדיקה שורה-שורה ראשית, ומת�
   const html = app(c);
   assert.doesNotMatch(html, /rc-photo-start|התחל קליטת מוצרים/, 'v163: הסריקה בלי רשימה ירדה ממסך הצילום');
   assert.match(html, /<button data-role="rc-photo-lines"  class="[^"]*py-4[^"]*text-lg bg-indigo-600 text-white"/, 'הבדיקה שורה-שורה — הכפתור הראשי');
-  assert.match(strip(html), /התחל בדיקה שורה-שורה אפשר לסרוק מוצרים בזמן קריאת התעודה\. בלי לעבור שורה-שורה הכל הגיע כמו בתעודה לא הגיע כלום יש חוסרים או עודפים הבחירה תיפתח בסיום קריאת התעודה\. הקלדה ידנית או קליטה בלי תעודה הקלדת סכום ומספר פריטים ידנית/);
+  assert.match(strip(html), /התחל בדיקה שורה-שורה אפשר לסרוק מוצרים בזמן קריאת התעודה\. בלי לעבור שורה-שורה הכל הגיע כמו בתעודה לא הגיע כלום יש חוסרים או עודפים הבחירה תיפתח כשהקריאה תסתיים\. הקלדה ידנית או קליטה בלי תעודה הקלדת סכום ומספר פריטים ידנית/);
   for (const role of ['rc-photo-lines', 'rc-photo-all', 'rc-photo-none', 'rc-photo-differences']) assert.match(html, new RegExp('<button data-role="' + role + '"  class='), role + ' פעיל');
   assert.doesNotMatch(html, /rc-photo-quantity|הכמויות נבדקות ידנית|data-photo-counted/, 'הכפתור הישן ירד; בלי ספירה — בלי ההודעה עליה');
   c.run('aiScanDocuments[0].pages[0].orientationConfirmed = false; renderReceiving()');
@@ -149,14 +149,14 @@ test('3. מסך ההמתנה אומר מה נבחר; "שנה את הבדיקה" 
   assert.equal(modalOpen(c), false, '"הכל הגיע" מחכה לפענוח — בלי חלון');
   let html = app(c);
   assert.match(html, /data-manual-receiving/);
-  assert.match(strip(html), /בסיום הפענוח תופיע לבד השאלה "הכל הגיע כמו בתעודה\?", והטלפון ירטוט\. אפשר להניח את הטלפון בצד\. התחל לסרוק בינתיים — בדיקה שורה-שורה שנה את הבדיקה/);
+  assert.match(strip(html), /כשהקריאה תסתיים, תופיע לבד השאלה "הכל הגיע כמו בתעודה\?", והטלפון ירטוט\. אפשר להניח את הטלפון בצד\. התחל לסרוק בינתיים — בדיקה שורה-שורה שנה את הבדיקה/);
   assert.doesNotMatch(html, /rc-count-by-scan|מעבר לקליטה בסריקת מוצרים/, 'v163: הקישור ירד');
   assert.equal(draft(c).quantityIntent, 'all', 'הבחירה בטיוטה');
   c.click('rc-intent-clear');
   assert.equal(c.run('receiptQuantityIntent'), null); assert.equal(draft(c).quantityIntent, null);
   html = app(c);
   assert.doesNotMatch(html, /rc-intent-clear|תיפתח לבד|תופיע לבד/);
-  assert.match(strip(html), /בסיום הפענוח אפשר לבדוק שורה-שורה, לאשר שהכל הגיע או לדווח על חוסרים ועודפים\. התחל לסרוק בינתיים — בדיקה שורה-שורה/);
+  assert.match(strip(html), /כשהקריאה תסתיים, תבחר איך לבדוק\. התחל לסרוק בינתיים — בדיקה שורה-שורה/);
   release(); await run; await settle();
   assert.equal(c.run('receiptPaperScanState'), 'ok');
   assert.equal(modalOpen(c), false, 'בלי בחירה — לא נפתח'); assert.deepEqual(json(c, 'buzzes'), []);
@@ -186,7 +186,7 @@ test('4. הבחירה מחכה: למסך הקליטה, לפענוח שנכשל (
   // v163: החלון כבר פתוח (בדיקה ממתינה, בלי רשימה) ואומר שהקריאה לא הושלמה; התיקון — במסך הקליטה שמאחוריו
   assert.equal(modalOpen(f), true); assert.equal(review(f).pending, true); assert.deepEqual(review(f).docs, []);
   assert.match(strip(f.run(`$('receiptLinePaperStatus').innerHTML`)), /^קריאת התעודה לא הושלמה/, 'כרטיס המצב שבראש החלון התעדכן במקום');
-  assert.match(strip(app(f)), /צריך להשלים את פענוח התעודה/);
+  assert.match(strip(app(f)), /צריך להשלים את קריאת התעודה/);
   f.run('tnuvaPaperCheck = realCheck');
   assert.equal(f.run('tnuvaAdoptPaperAnchors()'), true);
   assert.equal(f.run('receiptQuantityIntent'), null, 'הבחירה נוצלה');

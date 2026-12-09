@@ -233,8 +233,8 @@ test('7. סגירה ופתיחה של האפליקציה עם ניסיון תל�
   assert.ok(d.toasts.includes('התעודה נשמרה ✓'), d.toasts.join(' | '));
 });
 
-test('8. הגרסה (172), כולל ההערה ב-service worker', () => {
+test('8. הגרסה (173), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '172'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 172 — /);
+  assert.match(html, /const APP_VERSION = '173'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 173 — /);
 });

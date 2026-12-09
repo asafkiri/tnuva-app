@@ -339,7 +339,7 @@ test('5. בלי לפתוח: מסך ההשוואה נעול כמו קודם, וה
   const sum = r.run(`$('rsBody').innerHTML`);
   assert.match(sum, COMPACT);
   assert.doesNotMatch(sum, /חזור למסך הקליטה להשלמת המבצע/);
-  assert.match(strip(sum), /נשמר עם הפרשים — התעודה תסומן כפתוחה עד שתתוקן/);
+  assert.match(strip(sum), /יש הפרשים — התעודה תישאר פתוחה/);
   // "פתח מבצע" מחלון הסיכום: הסיכום נסגר, ההשוואה מחושבת מחדש — "הכול תואם", והשורה נקלטת כמבצע
   r.events.get('rsBody:click')({ target: { closest: sel => sel === '[data-role="paper-promo-open"]' ? { dataset: { role: 'paper-promo-open', id: 'hazel' } } : null } });
   assert.equal(sheetShown(r), true);
@@ -379,8 +379,8 @@ test('6. התעודה שנשמרה פתוחה: כתוב על המוצר, עם "�
   assert.match(c, COMPACT); assert.equal(c.match(COMPACT)[1], ' data-receipt="' + rc.id + '"');
   assert.match(c, /<div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-0"><div class="min-w-0"><div class="text-sm font-bold text-slate-700 truncate">קוטג׳ 5% 250 גרם<\/div><div class="text-\[11px\] text-slate-400">6 × ₪5\.95 · מבצע 15%<\/div><\/div><div class="text-sm font-black text-slate-600 shrink-0">₪35\.70<\/div><\/div>/);
   // "מה לעשות עכשיו": המשפט, ההסבר שזה פער הסכום, והכפתור עם המוצר והתעודה
-  assert.match(c, new RegExp('<div class="mt-2 bg-rose-50 border-2 border-rose-300 rounded-xl p-3" data-plain-action="paper_promo"><div class="text-\\[11px\\] font-black text-rose-600">מה לעשות עכשיו</div><div class="font-black text-slate-900 text-sm mt-0\\.5">בתעודה קיים מבצע שלא קיים במערכת · שיבולת שועל אגוזי לוז · 15%</div><div class="text-\\[11px\\] font-bold text-slate-600 mt-1">זו ההנחה שנשארה בתעודה כפער סכום \\(₪5\\.29\\)\\. אחרי "פתח מבצע" השורה עוברת למחיר המבצע, והפער נסגר\\.</div><button data-role="paper-promo-open" data-id="hazel" data-receipt="' + rc.id + '" class="btn-tap w-full mt-2 bg-rose-600 text-white rounded-xl py-2\\.5 font-black text-sm">פתח מבצע</button></div>'));
-  assert.match(strip(c), /הפרשים מול התעודה פער סכום שטרם שויך ₪5\.29/);
+  assert.match(c, new RegExp('<div class="mt-2 bg-rose-50 border-2 border-rose-300 rounded-xl p-3" data-plain-action="paper_promo"><div class="text-\\[11px\\] font-black text-rose-600">מה לעשות עכשיו</div><div class="font-black text-slate-900 text-sm mt-0\\.5">בתעודה קיים מבצע שלא קיים במערכת · שיבולת שועל אגוזי לוז · 15%</div><div class="text-\\[11px\\] font-bold text-slate-600 mt-1">פער של ₪5\\.29\\. "פתח מבצע" יסגור אותו\\.</div><button data-role="paper-promo-open" data-id="hazel" data-receipt="' + rc.id + '" class="btn-tap w-full mt-2 bg-rose-600 text-white rounded-xl py-2\\.5 font-black text-sm">פתח מבצע</button></div>'));
+  assert.match(strip(c), /הפרשים מול התעודה פער בסכום ₪5\.29/);
   assert.match(card(r, 'rc-older'), COMPACT);
 
   // "פתח מבצע" מהשורה שבכרטיס
@@ -401,7 +401,7 @@ test('6. התעודה שנשמרה פתוחה: כתוב על המוצר, עם "�
   }
   assert.deepEqual(added.slice(1).map(w => w.path.at(-1)), [rc.id, 'rc-older']);
   assert.deepEqual(json(r, 'receipts.map(x => [x.status, x.unresolvedAmountGap])'), [['ok', 0], ['ok', 0]]);
-  assert.equal(r.toasts.at(-1), 'המבצע נפתח: שיבולת שועל אגוזי לוז · 15% · 2 תעודות אומתו ✓');
+  assert.equal(r.toasts.at(-1), 'המבצע נפתח: שיבולת שועל אגוזי לוז · 15% · 2 תעודות נסגרו ✓');
   // הכרטיס שממנו נפתח המבצע נשאר פתוח — גם בציור הבא (הסנכרון מהענן מצייר את המסך מחדש רגע אחר כך); האחר — סגור כרגיל
   assert.match(card(r, rc.id), /^<details data-receipt-card="[^"]+" open class="bg-white rounded-2xl border-2 border-emerald-300 /);
   assert.match(card(r, 'rc-older'), /^<details data-receipt-card="rc-older" class="bg-white rounded-2xl border-2 border-emerald-300 /);
@@ -411,7 +411,7 @@ test('6. התעודה שנשמרה פתוחה: כתוב על המוצר, עם "�
   assert.match(card(r, rc.id), /^<details data-receipt-card="[^"]+" class=/, 'לזמן קצר בלבד');
   // הכרטיס אחרי: אומתה, השורה מראה את המבצע, ואין עוד הצעה לפתוח
   const done = card(r, rc.id);
-  assert.match(done, /<i class="fa-solid fa-circle-check"><\/i> אומתה<\/span>/);
+  assert.match(done, /<i class="fa-solid fa-circle-check"><\/i> תקינה<\/span>/);
   assert.match(done, /<div class="text-sm font-bold text-slate-700 truncate">שיבולת שועל אגוזי לוז<\/div><div class="text-\[11px\] text-slate-400">4 × ₪7\.497 · מבצע 15%<\/div>/);
   assert.doesNotMatch(done, /data-paper-promo|paper-promo-open|data-plain-action|הפרשים מול התעודה/);
   assert.deepEqual(json(r, 'receipts.map(x => savedReceiptPaperPromos(x).length)'), [0, 0]);
@@ -619,10 +619,10 @@ test('11. הרשימה אינה מריצה את בדיקת המחירים המל
   assert.match(row(r, 0, 2), COMPACT);
 });
 
-test('12. הגרסה (172), כולל ההערה ב-service worker; החלון החדש בדף; ומסך עריכת התעודה שומר בדיוק כמו קודם', async () => {
+test('12. הגרסה (173), כולל ההערה ב-service worker; החלון החדש בדף; ומסך עריכת התעודה שומר בדיוק כמו קודם', async () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '172'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 172 — /);
+  assert.match(html, /const APP_VERSION = '173'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 173 — /);
   // החלון: מעל חלון הבדיקה שורה-שורה (70) וחלון הסיכום (65), מתחת לחיווי "שומר לענן" (100)
   assert.match(html, /<div id="paperPromoModal" role="dialog" aria-modal="true" aria-label="פתיחת מבצע מהתעודה" class="hidden fixed inset-0 bg-slate-900\/60 backdrop-blur-sm items-center justify-center p-4 z-\[90\]" dir="rtl">/);
   assert.match(html, /<div id="receiptQuantityModal"[^>]* z-\[70\]"/);

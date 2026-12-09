@@ -82,7 +82,7 @@ test('the real paper: four lines, the 0.00 deposit row dropped, crates priced fr
   const html = text(c.run("$('app').innerHTML"));
   assert.match(html, /חשבונית זיכוי · 3\.12\.2026/);
   assert.match(html, /לא במאגר — נשמר בשם ובמחיר שבנייר/);
-  assert.match(html, /תואם — התעודה תישמר "אומתה"/);
+  assert.match(html, /תואם — התעודה תישמר "זוכתה"/);
   assert.doesNotMatch(html, /בקבוק פקדון/, 'שורת ה-0.00 אינה שורה');
   assert.ok(c.storage.get('tn_returns_paper_v1'), 'הקריאה ששולמה נשמרת בטלפון עד השמירה');
   assert.doesNotMatch(c.storage.get('tn_returns_paper_v1'), /data:image/, 'בלי הצילומים');
@@ -110,10 +110,10 @@ test('saving writes one new, already verified returns record — no WhatsApp, no
   assert.equal(c.storage.get('tn_returns_paper_v1'), undefined, 'הקריאה נמחקה מהטלפון אחרי השמירה');
   assert.equal(json(c, "returns.find(r => r.id === 'pending-1').credited"), false, 'התעודה שמחכה לאימות לא נגעה');
   assert.equal(json(c, "testWrites.filter(w => String(w.path).indexOf('pending-1') > -1).length"), 0);
-  assert.match(json(c, 'testToasts').join(' '), /תעודת החזרות נשמרה ואומתה/);
+  assert.match(json(c, 'testToasts').join(' '), /תעודת החזרות נשמרה וזוכתה/);
   const card = text(c.run('returnCardInReceipts(returns[0])'));
   assert.match(card, /מצילום תעודת הנהג/); assert.doesNotMatch(card, /נשלח אל/);
-  assert.match(card, /אומתה/);
+  assert.match(card, /זוכתה/);
   assert.deepEqual(json(c, "actionTitleFromCloud('save returns paper')"), ['returns', 'תעודת חזרות מצילום']);
   assert.match(c.run(`actionDetailsFromCloud('save returns paper', testWrites[testWrites.length - 1])`), /מצילום תעודת הנהג · שורות: 4 · זיכוי בנייר: ₪822\.00 · אומת/);
 });
@@ -138,7 +138,7 @@ test('the driver wrote 10 crates but 12 went back: the gap is recorded, like the
   assert.equal(d.totalExVat, 852.2); assert.equal(d.creditNoteTotal, 822);
   const card = text(c.run('returnCardInReceipts(returns[0])'));
   assert.match(card, /נותר פער/); assert.match(card, /זוכה חסר: ארגז תנובה א 2 יח׳/);
-  assert.match(json(c, 'testToasts').join(' '), /נותר פער/);
+  assert.match(json(c, 'testToasts').join(' '), /נשמרה — יש פער/);
 });
 
 test('a catalog price that differs from the paper is shown and leaves the record open', async () => {
@@ -199,7 +199,7 @@ test('the same paper twice, or a sent return with the same amount, asks before s
   assert.equal(paperWrites(c).length, 0, 'לא נשמר לפני תשובה');
   const ask = json(c, 'testConfirms.map(x => ({ title: x.title, msg: x.msg, okText: x.okText }))');
   assert.equal(ask.length, 1);
-  assert.match(ask[0].msg, /ממתינה לאימות/); assert.match(ask[0].msg, /אפשר לאשר אותה במסך התעודות/);
+  assert.match(ask[0].msg, /מחכה לזיכוי/); assert.match(ask[0].msg, /אפשר לאשר אותה במסך התעודות/);
   await c.run('testConfirms[0].cb()');
   assert.equal(paperWrites(c).length, 1, 'אחרי "זו תעודה אחרת — שמור"');
   assert.equal(json(c, "returns.find(r => r.id === 'sent-1').credited"), false, 'בלי קישור: התעודה ששלחה לא אומתה');
@@ -300,8 +300,8 @@ test('an ordinary delivery note in receiving gets no such offer', async () => {
   assert.equal(c.run('retPaperFromReceivingHtml()'), '');
 });
 
-test('the version (172: main menu), including the service worker note', () => {
+test('the version (173: simpler wording), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '172'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 172 — /);
+  assert.match(html, /const APP_VERSION = '173'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 173 — /);
 });
