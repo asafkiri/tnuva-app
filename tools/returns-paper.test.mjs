@@ -300,8 +300,8 @@ test('an ordinary delivery note in receiving gets no such offer', async () => {
   assert.equal(c.run('retPaperFromReceivingHtml()'), '');
 });
 
-test('the version (170: a saved credit note leaves the receiving), including the service worker note', () => {
+test('the version (171: the promo with more products decides), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '170'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 170 — /);
+  assert.match(html, /const APP_VERSION = '171'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 171 — /);
 });
