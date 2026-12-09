@@ -765,7 +765,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '170'; // חשבונית זיכוי בקליטה: "שמור כתעודת חזרות" גם מוציא אותה מהקליטה, והקליטה ממשיכה עם שאר התעודות; זיכוי שנקרא רק לפי המינוס בסיכום (הכותרת לא נקראה) כבר לא נקרא כסחורה; נייר שכבר נשמר — "כבר נשמרה ✓" עם "הוצא מהקליטה"
+const APP_VERSION = '171'; // מוצר בכמה מבצעים בתוקף באותו יום: כלל אחד לכל האפליקציה — אותה הנחה אינה שאלה, בהנחות שונות קובע המבצע עם יותר מוצרים, ורק תיקו בהנחה שונה עוד דורש הכרעה; מבצע שכולו בתוך מבצע גדול יותר מסומן "כפול", והעורך אומר מי קובע
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -6443,14 +6443,56 @@ function promoForProduct(pid, dateStr) {
   // מה שגם ניפח את סכום הסריקה והסתיר חוסרים אמיתיים.
   // מעכשיו: מבצע שפעיל לתאריך הנבדק גובר תמיד; רק אם אין פעיל אחד
   // חוזרים לראשון (כדי לשמור על ההתנהגות הקיימת של תצוגת מבצע עתידי).
-  let first = null;
+  // v171: כמה מבצעים פעילים על המוצר — לפי הכלל של promoPickAmong, ולא הראשון לפי סדר המסמכים.
+  let first = null; const active = [];
   for (let i = 0; i < promos.length; i++) {
     const pr = promos[i];
     if (!pr || pr.type === 'monthEnd' || !Array.isArray(pr.productIds) || pr.productIds.indexOf(pid) === -1) continue;
-    if (promoActive(pr, dateStr)) return pr;
-    if (!first) first = pr;
+    if (promoActive(pr, dateStr)) active.push(pr);
+    else if (!first) first = pr;
   }
+  if (active.length) return active.length === 1 ? active[0] : promoPickAmong(active).promo;
   return first;
+}
+// ===== v171: מוצר שנמצא בכמה מבצעים בתוקף באותו יום — כלל אחד לכל האפליקציה =====
+// בעל העסק, 9.12.2026: מבצעי דצמבר יובאו מדף הפעילות, ולמשקאות שיבולת השועל נשאר גם מבצע שפתח ביד לפני שהיה לו דף
+// מבצעים — שניהם 15%. בדיקת המחירים עצרה על שתי השורות ("יותר ממבצע אחד בתוקף מתאים למוצר; נדרשת הכרעה במאגר"), והקליטה
+// נשמרה בלי שהבדיקה הושלמה. שאר האפליקציה (promoForProduct: המחירים בקליטה, ההזמנות, רשימת המחירים) לקחה בשקט את הראשון
+// לפי סדר המסמכים. ההצעה שלו: "אם קיים מבצע עם אותו המוצר בסל גדול יותר — המבצע של הסל הגדול יותר יפעל (כי הוא כנראה האמתי)".
+// הכלל, אחד לבדיקת המחירים ולשאר האפליקציה:
+//   1. לכל המבצעים אותה הנחה — אין שאלה (נבחר הגדול מביניהם, לתצוגה).
+//   2. הנחות שונות — המבצע עם הכי הרבה מוצרים קובע.
+//   3. בגודל הגדול ביותר יש כמה מבצעים בהנחה שונה — אין דרך לדעת: בדיקת המחירים ממשיכה לשאול (ambiguous), ושאר
+//      האפליקציה לוקחת את הראשון מביניהם לפי הסדר, כמו קודם.
+// מבצעי מרכזת (monthEnd) אינם חלק מהכלל: הם לא יורדים בתעודה, והקוראים מסננים אותם לפני כן.
+function promoDiscountKey(pr) { return (Number(pr && pr.pct) || 0) + '|' + (Number(pr && pr.fixedPrice) || 0); }
+function promoPickAmong(list) {
+  const cands = (list || []).filter(pr => pr && Array.isArray(pr.productIds));
+  if (cands.length < 2) return { promo: cands[0] || null, others: [], why: '', ambiguous: false };
+  const most = Math.max(...cands.map(pr => pr.productIds.length));
+  const top = cands.filter(pr => pr.productIds.length === most), promo = top[0];
+  const others = cands.filter(pr => pr !== promo), key = promoDiscountKey(promo);
+  if (cands.every(pr => promoDiscountKey(pr) === key)) return { promo, others, why: 'same', ambiguous: false };
+  if (top.some(pr => promoDiscountKey(pr) !== key)) return { promo, others, why: 'tie', ambiguous: true };
+  return { promo, others, why: 'bigger', ambiguous: false };
+}
+function promoDisplayName(pr) { return (pr && pr.name) || ('מבצע ' + (Number(pr && pr.pct) || 0) + '%'); }
+// v171: בבדיקת המחירים — שורה שלמוצר שלה יש עוד מבצע בתוקף: לפי איזה מבצע נבדקה, ולמה.
+function receiptPromoAlsoText(r) {
+  const a = r && r.promoAlso; if (!a || !r.promo || !(a.others || []).length) return '';
+  const names = a.others.map(o => '"' + o.name + '"' + (a.why === 'bigger' ? ' (' + o.pct + '%)' : '')).join(' ו־');
+  return a.why === 'same' ? 'למוצר הזה יש גם את ' + names + ', באותה הנחה — אין הבדל.'
+    : 'למוצר הזה יש גם את ' + names + '. הבדיקה לפי "' + (r.promo.name || ('מבצע ' + r.promo.pct + '%')) + '", כי יש בו יותר מוצרים (' + a.size + ' מול ' + a.others.map(o => o.size).join(', ') + ').';
+}
+// v171: מבצע שלא משפיע על שום מחיר — כל המוצרים שלו נמצאים גם במבצע עם יותר מוצרים, שתקופתו מכסה את כל התקופה שלו,
+// והמינימום שלו אינו גבוה יותר. הסל הגדול כולל את כל הסל הקטן, ולכן בכל תעודה שהקטן הגיע בה למינימום — גם הגדול הגיע,
+// ולפי הכלל הגדול קובע. במסך המבצעים הקטן מסומן "כפול", כדי שאפשר יהיה למחוק אותו. מבצע גדול עם מינימום גבוה יותר
+// אינו מכסה: בתעודה שלא הגיעה אליו, הקטן הוא שחל.
+function promoCoveredBy(pr) {
+  if (!pr || pr.type === 'monthEnd' || !Array.isArray(pr.productIds) || !pr.productIds.length || !pr.start || !pr.end) return null;
+  return (promos || []).find(o => o && o !== pr && (o.id == null || o.id !== pr.id) && o.type !== 'monthEnd' && Array.isArray(o.productIds)
+    && o.productIds.length > pr.productIds.length && (Number(o.pct) || 0) > 0 && o.start && o.end && o.start <= pr.start && o.end >= pr.end
+    && promoMinUnitsP(o) <= promoMinUnitsP(pr) && pr.productIds.every(id => o.productIds.includes(id))) || null;
 }
 function promoActive(pr, dateStr) {
   if (!pr) return false;
@@ -6894,7 +6936,7 @@ function paperPromoSheetData() {
   if (i.pct != null && data.pct !== i.pct) warnings.push(paperPromoPctText(data.pct) + '% לא נותן את ההנחה שבתעודה (₪' + fmtMoney(many ? i.total : i.saving) + ') — בתעודה ההנחה היא ' + paperPromoPctText(i.pct) + '%, וההפרש יישאר פתוח.');
   if (day < start || lastDay > end) warnings.push('יום התעודה (' + dDisp(day) + ') אינו בתוך התקופה — המבצע לא יחול על התעודה הזאת.');
   const clash = promos.filter(pr => pr && pr.type !== 'monthEnd' && Array.isArray(pr.productIds) && ids.some(id => pr.productIds.indexOf(id) !== -1) && pr.start && pr.end && pr.start <= end && pr.end >= start);
-  if (clash.length) warnings.push((many ? 'לאחד המוצרים כבר יש מבצע בתקופה הזאת: ' : 'למוצר כבר יש מבצע בתקופה הזאת: ') + clash.slice(0, 3).map(pr => '"' + (pr.name || ('מבצע ' + pr.pct + '%')) + '" (' + dDisp(pr.start) + ' עד ' + dDisp(pr.end) + ')').join(', ') + '. כשמוצר נמצא בשני מבצעים חופפים, רק אחד מהם יחול.');
+  if (clash.length) warnings.push((many ? 'לאחד המוצרים כבר יש מבצע בתקופה הזאת: ' : 'למוצר כבר יש מבצע בתקופה הזאת: ') + clash.slice(0, 3).map(pr => '"' + (pr.name || ('מבצע ' + pr.pct + '%')) + '" (' + dDisp(pr.start) + ' עד ' + dDisp(pr.end) + ')').join(', ') + '. כשמוצר נמצא בשני מבצעים חופפים, המבצע עם יותר מוצרים קובע.');
   return { data, warnings };
 }
 async function savePaperPromo() {
@@ -13733,8 +13775,18 @@ function receiptPriceAudit(opts) {
       row.hasActivePromo = active.length > 0;
       if (active.some(pr => pr.minUnit === 'carton' && !(priceAuditNumber(pr.cartonSize) > 0))) { row.capability = 'partial'; row.reason = 'חסר מספר יחידות בארגז לבדיקת תנאי המבצע'; return; }
       const triggered = active.filter(pr => entries.reduce((sum, x) => sum + (x.product && pr.productIds.includes(x.product.id) ? (x.row.quantity || 0) : 0), 0) >= promoMinUnitsP(pr));
-      if (triggered.length > 1) { row.capability = 'partial'; row.reason = 'יותר ממבצע אחד בתוקף מתאים למוצר; נדרשת הכרעה במאגר'; return; }
-      const pr = triggered[0] || null;
+      // v171: כמה מבצעים — אותה הנחה, או מבצע עם יותר מוצרים, מכריעים (promoPickAmong). רק תיקו אמיתי עוד דורש הכרעה.
+      const pick = promoPickAmong(triggered);
+      if (pick.ambiguous) {
+        const most = pick.promo.productIds.length, tied = triggered.filter(x => x.productIds.length === most);
+        row.capability = 'partial';
+        row.reason = 'יותר ממבצע אחד בתוקף מתאים למוצר; נדרשת הכרעה במאגר — ' + tied.slice(0, 3).map(x => '"' + promoDisplayName(x) + '" (' + (Number(x.pct) || 0) + '%)').join(' ו־')
+          + ', עם אותו מספר מוצרים (' + most + '). במסך המבצעים, מחק את המבצע שאינו נכון או הוצא ממנו את המוצר.';
+        return;
+      }
+      const pr = pick.promo;
+      if (pr && pick.others.length) row.promoAlso = { why: pick.why, size: pr.productIds.length,
+        others: pick.others.map(x => ({ id: x.id || null, name: promoDisplayName(x), pct: Number(x.pct) || 0, size: x.productIds.length })) };
       const monthly = PRICE_AUDIT_SUPPLIER === 'berman' && pr && promoFixedPrice(pr) > 0;
       row.promo = pr ? { id: pr.id || null, name: pr.name || '', pct: Number(pr.pct) || 0, fixedPrice: Number(pr.fixedPrice) || null, start: pr.start, end: pr.end, minUnits: promoMinUnitsP(pr) } : null;
       if (PRICE_AUDIT_SUPPLIER === 'berman') {
@@ -14136,6 +14188,7 @@ function receiptPriceAuditHtml(report, options) {
     (r.chargeDerivation ? '<div class="text-xs text-slate-600 mt-1">' + htmlEscape(r.chargeDerivation) + '</div>' : '') +
     '<div>מחיר מאגר לפני הנחה: ' + money(auto ? priceAuditNumber(auto.product.price) : r.catalogBasePrice) + (r.regularDiscountPct ? ' · הנחה קבועה ' + r.regularDiscountPct + '%' : '') + '</div>' +
     (r.promo ? '<div>מבצע: ' + htmlEscape(r.promo.name) + ' · ' + htmlEscape(r.promo.start) + ' עד ' + htmlEscape(r.promo.end) + ' · מינימום ' + r.promo.minUnits + '</div>' : '') +
+    (r.promo && r.promoAlso ? '<div data-promo-also class="text-xs text-slate-600 mt-1">' + htmlEscape(receiptPromoAlsoText(r)) + '</div>' : '') +
     r.expectedOptions.map(o => '<div class="rounded-lg bg-slate-50 p-2 mt-2"><div>מחיר צפוי · ' + htmlEscape(o.label) + ': <b>' + money(o.price) + '</b></div>' +
       (r.comparisonPrice != null ? '<div>מחיר בתעודה באותו בסיס: <b>' + money(r.comparisonPrice) + '</b></div>' : '') +
       (r.result === 'difference' ? '<div>הפרש ליחידה: <b>' + money(o.unitDifference) + '</b> · הפרש לשורה: <b>' + money(o.lineDifference) + '</b></div>' : '') + '</div>').join('') +
@@ -23019,6 +23072,7 @@ function setPromoType(type) {
   if (m) m.className = base + (promoType === 'monthEnd' ? 'bg-white text-rose-600 shadow' : 'text-slate-500');
   const wrap = $('promoMinWrap'); if (wrap) wrap.classList.toggle('hidden', promoType === 'monthEnd');
   const note = $('peTypeNote'); if (note) note.textContent = promoType === 'monthEnd' ? 'הנחת מרכזת — לא מופיעה בתעודה, מחושבת בדוח סוף החודש' : 'הנחה שחלה בתעודה כשהסל עובר את הסף';
+  refreshPromoOverlapNote(); // v171: מבצע מרכזת אינו חלק מהכלל
 }
 function setPromoUnitMode(mode) {
   promoUnitMode = (mode === 'carton') ? 'carton' : 'unit';
@@ -23028,6 +23082,7 @@ function setPromoUnitMode(mode) {
   if (c) c.className = base + (promoUnitMode === 'carton' ? 'bg-white text-rose-600 shadow' : 'text-slate-500');
   const wrap = $('promoCartonWrap'); if (wrap) wrap.classList.toggle('hidden', promoUnitMode !== 'carton');
   updatePromoHint();
+  refreshPromoOverlapNote(); // v171
 }
 function updatePromoHint() {
   const hint = $('promoUnitsHint'); if (!hint) return;
@@ -24228,6 +24283,7 @@ function promoRowHtml(pr, state, strongest) {
     ? '<div class="text-[10px] text-emerald-600 font-black mt-1">פעיל</div>'
     : (state === 1 ? '<div class="text-[10px] text-blue-600 font-black mt-1">עתידי</div>' : '<div class="text-[10px] text-slate-400 font-black mt-1">הסתיים</div>');
   const meColor = state === 2 ? 'text-slate-400' : 'text-rose-600';
+  const cover = state !== 2 ? promoCoveredBy(pr) : null; // v171
   return '<div class="flex items-stretch gap-1.5 mb-2.5">' +
     '<button data-role="promo-open" data-id="' + pr.id + '" class="btn-tap block flex-1 min-w-0 ' + cardBg + ' rounded-2xl border ' + cardBorder + ' p-4 shadow-sm text-right">' +
     '<div class="flex items-center justify-between gap-2">' +
@@ -24237,6 +24293,8 @@ function promoRowHtml(pr, state, strongest) {
     '</div>' +
     (strongest ? '<div class="text-[11px] text-slate-500 font-bold mt-1.5 truncate" title="' + htmlEscape(strongest.product.name) + '">מוביל במבצע: ' + htmlEscape(strongest.product.name) + '</div>' : '') +
     (promoMinUnitsP(pr) > 1 ? '<div class="text-[11px] text-slate-500 font-bold mt-1"><i class="fa-solid fa-layer-group"></i> מינימום ' + promoMinLabelP(pr) + ' מהסל</div>' : '') +
+    (cover ? '<div data-promo-covered class="text-[11px] text-amber-800 font-black mt-1.5 leading-snug"><i class="fa-solid fa-clone"></i> כפול: כל המוצרים שלו נמצאים גם ב"' +
+      htmlEscape(promoDisplayName(cover)) + '" (' + cover.productIds.length + ' מוצרים), והוא קובע. המבצע הזה לא משפיע על שום מחיר, ואפשר למחוק אותו.</div>' : '') +
   '</button>' +
     (cnt ? '<button data-role="promo-barcodes" data-id="' + pr.id + '" class="btn-tap shrink-0 w-12 rounded-2xl border ' + cardBorder + ' ' + (state === 2 ? 'bg-slate-50 text-slate-400 opacity-70' : 'bg-white text-slate-700') + ' flex items-center justify-center shadow-sm" title="ברקודים לקופה" aria-label="ברקודים לקופה"><i class="fa-solid fa-barcode text-lg"></i></button>' : '') +
   '</div>';
@@ -25233,6 +25291,7 @@ function renderPromoEdit() {
         '<div id="promoUnitsHint" class="text-[11px] text-slate-500 font-bold mt-1.5 min-h-[16px]"></div>' +
       '</div>' +
     '</div>' +
+    '<div id="peOverlapNote" data-promo-overlap></div>' +
     '<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm mb-24">' +
       '<div class="font-black text-slate-800 mb-2">מוצרי הסל <span id="peCount" class="text-rose-600">(' + ids.length + ')</span></div>' +
       '<div class="flex gap-2 mb-2"><div class="relative flex-1"><i class="fa-solid fa-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i><input id="promoSearch" type="text" value="' + esc(promoSearch) + '" placeholder="חפש בשם או בספרות הברקוד..." class="w-full bg-slate-50 border border-slate-200 rounded-xl py-2.5 pr-8 pl-3 text-sm font-bold outline-none focus:border-rose-500"></div>' +
@@ -25247,6 +25306,45 @@ function renderPromoEdit() {
   setPromoType(pe.type === 'monthEnd' ? 'monthEnd' : 'receipt');
   setPromoUnitMode(pe.minUnit === 'carton' ? 'carton' : 'unit');
   refreshPromoProdList(promoSearch);
+  refreshPromoOverlapNote();
+}
+// v171: בעורך המבצע — מוצרים מהסל שנמצאים גם במבצע אחר בתאריכים חופפים, ומי קובע עליהם לפי הכלל (promoPickAmong).
+// כך מי שפותח מבצע קטן למוצר שכבר נמצא במבצע גדול יותר יודע מראש שהאחוז שהקליד לא ישפיע עליו.
+// מבצע עם מינימום מתחרה רק בתעודה שהגיעה למינימום שלו, ולכן "לא ישפיע על שום מחיר" נאמר רק כשהמינימום של הגדול
+// אינו גבוה מזה שבעורך (כמו promoCoveredBy), ומתחת לכלל נוסף משפט על המינימום כשיש מבצע עם מינימום.
+function promoEditOverlapLines() {
+  const none = { lines: [], withMin: false };
+  const pe = promoEdit; if (!pe || promoType === 'monthEnd') return none;
+  const ids = pe.productIds || [];
+  const val = id => { const el = $(id); return el ? String(el.value || '').trim() : ''; };
+  const whole = id => parseInt(val(id).replace(/[^0-9]/g, ''), 10) || 0;
+  const start = val('promoStart') || pe.start || '', end = val('promoEnd') || pe.end || '';
+  const pct = parseFloat((val('promoPct') || String(pe.pct == null ? '' : pe.pct)).replace(',', '.')) || 0;
+  if (!ids.length || !start || !end || end < start) return none;
+  const mine = promoDiscountKey({ pct: r2(pct) });
+  // המינימום כמו שהוא בעורך עכשיו; שדה ריק — בלי מינימום
+  const minHere = promoMinUnitsP({ minQty: $('promoMin') ? whole('promoMin') || 1 : pe.minQty, minUnit: promoUnitMode === 'carton' ? 'carton' : 'unit',
+    cartonSize: $('promoCarton') ? whole('promoCarton') : pe.cartonSize });
+  const rivals = (promos || []).filter(o => o && (pe.id == null || o.id !== pe.id) && o.type !== 'monthEnd' && Array.isArray(o.productIds) && (Number(o.pct) || 0) > 0
+      && o.start && o.end && o.start <= end && o.end >= start && ids.some(id => o.productIds.includes(id)));
+  const lines = rivals.map(o => {
+      const k = ids.filter(id => o.productIds.includes(id)).length, all = k === ids.length;
+      const who = all ? (k === 1 ? 'המוצר שבסל נמצא' : 'כל ' + k + ' המוצרים שבסל נמצאים') : (k === 1 ? 'מוצר אחד מהסל נמצא' : k + ' מוצרים מהסל נמצאים');
+      const head = who + ' גם ב"' + htmlEscape(promoDisplayName(o)) + '" (' + (o.productIds.length === 1 ? 'מוצר אחד' : o.productIds.length + ' מוצרים') + ', ' + (Number(o.pct) || 0) + '%, ' + dDisp(o.start) + ' עד ' + dDisp(o.end) + ').';
+      if (promoDiscountKey(o) === mine) return head + ' באותה הנחה, כך שאין הבדל מי קובע.';
+      if (o.productIds.length > ids.length) return head + ' שם יש יותר מוצרים, ולכן בימים החופפים הוא קובע, והאחוז כאן לא ישפיע ' + (k === 1 ? 'עליו.' : 'עליהם.')
+        + (all && o.start <= start && o.end >= end && promoMinUnitsP(o) <= minHere ? ' המבצע הזה לא ישפיע על שום מחיר.' : '');
+      if (o.productIds.length < ids.length) return head + ' כאן יש יותר מוצרים, ולכן בימים החופפים המבצע הזה קובע.';
+      return head + ' לשניהם אותו מספר מוצרים והנחה שונה, ולכן בימים החופפים בדיקת המחירים תשאל איזה מהם נכון.';
+    });
+  return { lines, withMin: lines.length > 0 && (minHere > 1 || rivals.some(o => promoMinUnitsP(o) > 1)) };
+}
+function refreshPromoOverlapNote() {
+  const box = $('peOverlapNote'); if (!box) return;
+  const { lines, withMin } = promoEditOverlapLines();
+  box.className = lines.length ? 'rounded-xl border border-amber-200 bg-amber-50 p-3 mb-3 text-xs font-bold text-amber-900 leading-relaxed space-y-1.5' : '';
+  box.innerHTML = lines.length ? lines.map(t => '<div>' + t + '</div>').join('') +
+    '<div class="text-amber-700">כשמוצר נמצא בשני מבצעים באותו יום, המבצע עם יותר מוצרים קובע.' + (withMin ? ' מבצע עם מינימום קובע רק בתעודה שהגיעה למינימום שלו.' : '') + '</div>' : '';
 }
 function refreshPromoProdList(q) {
   const box = $('promoProdList'); if (!box) return;
@@ -25298,6 +25396,7 @@ function togglePromoProduct(pid) {
   if (i === -1) arr.push(pid); else arr.splice(i, 1);
   const cnt = $('peCount'); if (cnt) cnt.textContent = '(' + arr.length + ')';
   refreshPromoProdList(promoSearch);
+  refreshPromoOverlapNote(); // v171
 }
 async function savePromoEntity() {
   if (!promoEdit) return;
@@ -26388,7 +26487,8 @@ app.addEventListener('input', (e) => {
   if (t.id === 'anSearch') { anQuery = t.value; const el = $('anSearchResults'); if (el) el.innerHTML = anSearchResultsHtml(); return; } // v33
   if (role === 'an-margin-goal') { setAnMarginGoal(t.value); return; }
   if (t.id === 'promoSearch') { promoSearch = t.value; refreshPromoProdList(promoSearch); return; }
-  if (t.id === 'promoMin' || t.id === 'promoCarton') { updatePromoHint(); return; }
+  if (t.id === 'promoMin' || t.id === 'promoCarton') { updatePromoHint(); refreshPromoOverlapNote(); return; } // v171: המינימום משנה מי קובע
+  if (t.id === 'promoStart' || t.id === 'promoEnd' || t.id === 'promoPct') { refreshPromoOverlapNote(); return; } // v171
   if (role === 'rc-qty') { setReceiptQty(t.dataset.id, t.value); return; }
   if (t.id === 'rcAddSearch') { refreshReconcileAddList(t.value); return; }
   if (t.id === 'rfAddSearch') { refreshReceiptFixAddList(t.value); return; }

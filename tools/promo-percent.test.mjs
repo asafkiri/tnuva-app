@@ -484,7 +484,7 @@ test('9. התקופה של מבצע לכמה מוצרים אינה נכנסת ל
   click(r, { role: 'paper-promo-open', id: 'oat' });
   assert.deepEqual([sheet(r).start, sheet(r).end, sheet(r).productIds], ['2026-12-06', '2026-12-19', ['oat', 'hazel']]);
   sheetType(r, 'start', '2026-12-01'); await sheetClick(r, 'save');
-  assert.equal(sheetMsg(r), 'לאחד המוצרים כבר יש מבצע בתקופה הזאת: "אגוזי לוז תחילת חודש" (1.12.2026 עד 5.12.2026). כשמוצר נמצא בשני מבצעים חופפים, רק אחד מהם יחול. אפשר לתקן, או ללחוץ "פתח בכל זאת".');
+  assert.equal(sheetMsg(r), 'לאחד המוצרים כבר יש מבצע בתקופה הזאת: "אגוזי לוז תחילת חודש" (1.12.2026 עד 5.12.2026). כשמוצר נמצא בשני מבצעים חופפים, המבצע עם יותר מוצרים קובע. אפשר לתקן, או ללחוץ "פתח בכל זאת".');
   assert.equal(promoWrites(r).length, 0);
   sheetType(r, 'start', '2026-12-06'); await sheetClick(r, 'save');
   assert.deepEqual(promoWrites(r).map(w => [w.data.start, w.data.end, w.data.productIds]), [['2026-12-06', '2026-12-19', ['oat', 'hazel']]]);
@@ -610,8 +610,8 @@ test('11. מסך ההשוואה אומר תמיד את האחוז של בדיק�
   cf.run('aiScanBusy = false');
 });
 
-test('10. הגרסה (170), כולל ההערה ב-service worker', () => {
+test('10. הגרסה (171), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(process.env.RECEIPT_TEST_APP || new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '170'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 170 — /);
+  assert.match(html, /const APP_VERSION = '171'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 171 — /);
 });

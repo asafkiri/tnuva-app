@@ -520,7 +520,7 @@ test('8. התקופה: זו ששאר המבצעים שבתוקף ביום התע
   o.context.next = { id: 'next', name: 'שיבולת שועל דצמבר', pct: 20, productIds: ['hazel'], ...NOV, start: '2026-11-25', end: '2026-12-31' };
   o.run(`promos.push(next)`);
   await sheetClick(o, 'save');
-  assert.equal(sheetMsg(o), 'למוצר כבר יש מבצע בתקופה הזאת: "שיבולת שועל דצמבר" (25.11.2026 עד 31.12.2026). כשמוצר נמצא בשני מבצעים חופפים, רק אחד מהם יחול. אפשר לתקן, או ללחוץ "פתח בכל זאת".');
+  assert.equal(sheetMsg(o), 'למוצר כבר יש מבצע בתקופה הזאת: "שיבולת שועל דצמבר" (25.11.2026 עד 31.12.2026). כשמוצר נמצא בשני מבצעים חופפים, המבצע עם יותר מוצרים קובע. אפשר לתקן, או ללחוץ "פתח בכל זאת".');
   assert.equal(promoWrites(o).length, 0);
   await sheetClick(o, 'save');
   assert.equal(promoWrites(o).length, 1);
@@ -619,10 +619,10 @@ test('11. הרשימה אינה מריצה את בדיקת המחירים המל
   assert.match(row(r, 0, 2), COMPACT);
 });
 
-test('12. הגרסה (170), כולל ההערה ב-service worker; החלון החדש בדף; ומסך עריכת התעודה שומר בדיוק כמו קודם', async () => {
+test('12. הגרסה (171), כולל ההערה ב-service worker; החלון החדש בדף; ומסך עריכת התעודה שומר בדיוק כמו קודם', async () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '170'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 170 — /);
+  assert.match(html, /const APP_VERSION = '171'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 171 — /);
   // החלון: מעל חלון הבדיקה שורה-שורה (70) וחלון הסיכום (65), מתחת לחיווי "שומר לענן" (100)
   assert.match(html, /<div id="paperPromoModal" role="dialog" aria-modal="true" aria-label="פתיחת מבצע מהתעודה" class="hidden fixed inset-0 bg-slate-900\/60 backdrop-blur-sm items-center justify-center p-4 z-\[90\]" dir="rtl">/);
   assert.match(html, /<div id="receiptQuantityModal"[^>]* z-\[70\]"/);
