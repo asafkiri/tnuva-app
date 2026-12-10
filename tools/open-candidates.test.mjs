@@ -58,48 +58,25 @@ async function scanned(options) {
 const read = (c, expr) => JSON.parse(c.run(`JSON.stringify(${expr})`));
 const html = c => { c.run('renderReceiving()'); return c.node('app').innerHTML; };
 const view = c => c.run('receiptPriceAuditHtml()');
-const candidatesBlock = page => { const from = page.indexOf('data-row-candidates'); const to = page.indexOf('data-row-other-ways');
-  assert.ok(from > -1 && to > from, 'the candidate list and the "not in the list" block are both on the card');
-  return page.slice(from, to); };
-const pickIds = block => [...block.matchAll(/data-role="rowfix-pick"[^>]*data-product="([^"]+)"/g)].map(m => m[1]);
 const buttonClass = (page, role) => (new RegExp('data-role="' + role + '"[^>]*class="([^"]*)"').exec(page) || [])[1] || '';
 
-test('the candidates are an open, numbered list under an explicit question — nothing to unfold', async () => {
-  const c = await scanned();
+// v177: בעל העסק — ההצעות והשם שנקרא מבלבלים את העובדים. הכרטיס: הקוד שבשורה, כמות ומחיר, וסריקה / חיפוש / מוצר חדש.
+test('v177: an unidentified row is one plain card — the code, quantity and price; no candidates and no read name', async () => {
+  const c = await scanned({ cheeseCode: '9999' });
   assert.deepEqual(read(c, 'receiptRowActions().unidentified.map(x => x.row.line)'), [3]);
   const page = html(c);
   assert.match(page, /שורה אחת דורשת החלטה לפני הקליטה/, 'singular, not "1 שורות"');
-  assert.match(page, /הקוד שבשורה אינו במאגר — צריך לבחור מוצר/);
-  const block = candidatesBlock(page);
-  assert.doesNotMatch(block, /<details|<summary/, 'the list is not folded behind a summary line');
-  assert.match(block, /איזה מוצר זה\? לחץ על המוצר הנכון ברשימה:/);
-  assert.match(block, /ברשימה 3 מוצרים מהמאגר באותו מחיר כמו בשורה; הראשון הוא עם השם הכי דומה לשם שבנייר/);
-  assert.deepEqual(pickIds(block), ['cheese5m', 'cheese5b', 'cheese3m'], 'the closest name first, every candidate a visible button');
-  assert.equal((block.match(/השם הכי דומה לשם שבנייר/g) || []).length, 2, 'the mark is on one candidate only (plus the sentence above the list)');
-  assert.match(block, /rounded-full[^>]*>1<\/span>/);
-  assert.match(block, /rounded-full[^>]*>3<\/span>/);
-  assert.doesNotMatch(block, /בחר מוצר מהמאגר · |מועמדים לפי המחיר והשם/);
-  // הדרכים האחרות באות אחרי הרשימה, והסריקה כבר אינה הכפתור הראשי.
-  assert.match(page, /המוצר לא ברשימה\?/);
-  assert.match(page, /סרוק ברקוד מהמוצר/);
-  assert.match(page, /מוצר חדש בלי סריקה/);
-  assert.doesNotMatch(buttonClass(page, 'rowfix-scan'), /bg-violet-600/, 'the scan button is secondary when the answer may be in the list');
+  assert.match(page, /data-unknown-row[^>]*>\s*<div[^>]*>מוצר לא מזוהה</);
+  assert.match(page, /data-row-code[^>]*>9999</);
+  assert.match(page, /6 יח׳ בנייר · ₪4\.19 ליח׳ · ₪25\.14/);
+  assert.doesNotMatch(page, /data-row-candidates|data-role="rowfix-pick"|data-role="rowfix-rival"|גבינה 5% 250 מהדרין|לחץ על המוצר הנכון/);
+  assert.match(buttonClass(page, 'rowfix-scan'), /bg-violet-600/, 'scanning the product is the main way');
+  assert.match(page, /data-role="rowfix-search"/); assert.match(page, /data-role="rowfix-new"/);
 });
 
-test('with no same-price product in the catalog, the card says how to identify and the scan button leads', async () => {
-  const c = await scanned({ catalog: products.filter(p => !p.id.startsWith('cheese')) });
-  const page = html(c);
-  assert.doesNotMatch(page, /data-row-candidates/);
-  assert.match(page, /איך מזהים את המוצר\?/);
-  assert.match(buttonClass(page, 'rowfix-scan'), /bg-violet-600/);
-});
-
-test('when the names tie, nobody is marked as the closest', async () => {
-  const c = await scanned({ cheeseName: 'גבינה 250' });
-  const block = candidatesBlock(html(c));
-  assert.equal(pickIds(block).length, 3);
-  assert.doesNotMatch(block, /הכי דומה/);
-  assert.match(block, /ברשימה 3 מוצרים מהמאגר באותו מחיר כמו בשורה\. הלחיצה משייכת/);
+test('v177: a code that was not read says so', async () => {
+  const c = await scanned();
+  assert.match(html(c), /הקוד לא נקרא\./);
 });
 
 test('the price check says what is checked, what the state is and what to do — in words, not in a fraction', async () => {
@@ -111,7 +88,7 @@ test('the price check says what is checked, what the state is and what to do —
   assert.match(page, /מה נבדק כאן: כל מחיר בתעודה מושווה למחיר שבמאגר, והנחת המבצעים שירדה בסיכום התעודה \(₪5\.29\)/);
   assert.match(page, /מה המצב\?/);
   assert.match(page, /✓ 2 שורות מתוך 3: המחיר בתעודה תואם למחיר במאגר\./);
-  assert.match(page, /שורה אחת עדיין לא זוהתה: "גבינה 5% 250 מהדרין"\. בלי לדעת איזה מוצר זה/);
+  assert.match(page, /שורה אחת עדיין לא זוהתה: שורה 3\. בלי לדעת איזה מוצר זה/);
   assert.match(page, /הנחת המבצעים בתעודה: <b>₪5\.29<\/b> · מבצעים שנמצאו במאגר לשורות התעודה: <b>₪5\.29<\/b>\. המבצעים שבמאגר מסבירים את כל ההנחה\./);
   assert.match(page, /מה לעשות\?/);
   assert.match(page, /בחר את המוצר של השורה בכרטיס הסגול שמעל הבדיקה\. אחרי הבחירה הבדיקה תושלם לבד\./);

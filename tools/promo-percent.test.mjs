@@ -612,6 +612,6 @@ test('11. מסך ההשוואה אומר תמיד את האחוז של בדיק�
 
 test('10. הגרסה (176), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(process.env.RECEIPT_TEST_APP || new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '176'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 176 — /);
+  assert.match(html, /const APP_VERSION = '177'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 177 — /);
 });

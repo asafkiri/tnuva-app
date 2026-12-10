@@ -120,16 +120,17 @@ test('1. שורה אחת בלי מוצר: נשארים במסך הקליטה ע�
   const card = gateCard(c);
   assert.match(card, /^התעודה נקראה · 3 שורות/);
   assert.match(card, /צריך רק לבחור מוצר לשורה אחת — ואז ממשיכים לקלוט/);
-  assert.match(card, /בשורה הזאת האפליקציה לא זיהתה איזה מוצר זה לפי הקוד שבתעודה\. היא כאן למטה: לוחצים על המוצר הנכון — או מחפשים, סורקים אותו, או פותחים מוצר חדש\./);
+  assert.match(card, /בשורה הזאת האפליקציה לא זיהתה איזה מוצר זה לפי הקוד שבתעודה\. היא כאן למטה: סורקים את המוצר, מחפשים אותו, או פותחים מוצר חדש\./);
   assert.match(card, /מיד אחרי זה הבדיקה שורה-שורה נפתחת לבד, וממשיכים לקלוט את הסחורה\./);
   assert.match(card, /שום דבר לא חסר — עוד לא נספר כלום\.$/);
   assert.doesNotMatch(card, /מה שכבר נסרק נשמר/, 'לא נסרק דבר');
   assert.doesNotMatch(screen(c), /לא נסרקה אף יחידה|חסר ₪|התעודה נקראה והסכום תואם|data-role="rc-quantity-all"/);
   assert.deepEqual(roles(c).filter(r => r.startsWith('rc-quantity')), [], 'כפתורי הבדיקה אינם מוצגים עד שהמוצר נבחר');
-  for (const role of ['rowfix-pick', 'rowfix-search', 'rowfix-scan', 'rowfix-new']) assert.ok(roles(c).includes(role), role);
+  for (const role of ['rowfix-search', 'rowfix-scan', 'rowfix-new']) assert.ok(roles(c).includes(role), role);
+  assert.ok(!roles(c).includes('rowfix-pick'), 'v177: no product guesses');
   const page = app(c);
   assert.ok(page.indexOf('data-paper-gate') < page.indexOf('data-gate-rows'), 'הכרטיס — ומיד מתחתיו השורה');
-  assert.match(strip(section(page, '<section data-row-actions data-gate-rows')), /הקוד שבשורה אינו במאגר — צריך לבחור מוצר מעדן בוקר קוד בנייר 99999 · שורה 2 6 יח׳ בנייר/);
+  assert.match(strip(section(page, '<section data-row-actions data-gate-rows')), /מוצר לא מזוהה קוד בשורה 99999 6 יח׳ בנייר/);
   assert.doesNotMatch(page, /data-gate-later/, 'אין החלטות נוספות — אין קיפול');
   // ציור נוסף של המסך אינו מודיע שוב, אינו רוטט ואינו פותח דבר
   const said = c.toasts.length;
@@ -144,7 +145,7 @@ test('2. תעודה במבנה של 10.11: רק השורה שעוצרת את ה�
   assert.match(gateCard(c), /^התעודה נקראה · 11 שורות/); assert.match(gateCard(c), /צריך רק לבחור מוצר לשורה אחת — ואז ממשיכים לקלוט/);
   const page = app(c), first = section(page, '<section data-row-actions data-gate-rows');
   assert.equal((first.match(/<article/g) || []).length, 1, 'כרטיס אחד בלבד מעל הקיפול');
-  assert.match(strip(first), /הקוד שבשורה אינו במאגר — צריך לבחור מוצר יופ\.שזיף 3% קוד בנייר 4136916 · שורה 11/);
+  assert.match(strip(first), /מוצר לא מזוהה קוד בשורה 4136916 12 יח׳ בנייר/);
   assert.doesNotMatch(strip(page), /שורות דורשות החלטה לפני הקליטה/, 'בלי "7 שורות דורשות החלטה"');
   const at = page.indexOf('<details data-gate-later'), later = page.slice(at, page.indexOf('<section data-price-audit', at));
   assert.ok(at > page.indexOf('data-gate-rows'));
@@ -322,7 +323,7 @@ test('8. מסך ההשוואה: "השורה נכונה" ו"לא, מוצר אחר
   // "לא, מוצר אחר" על הזיהוי של שורה 4: השורה חוזרת ככרטיס בחירה, בלי המוצר שנדחה
   await tap(c, 'rowfix-reject', { doc: '0', row: '3' });
   assert.equal(c.run('paints'), 2);
-  assert.match(screen(c), /הזיהוי "שמנת חמוצה 15% רבנות 200 מ"ל" נדחה על ידך — בחר מוצר אחר\./);
+  assert.match(screen(c), /מוצר לא מזוהה קוד בשורה 12963746/); // v177: הכרטיס הפשוט, בלי מועמדים
   assert.equal((app(c).match(/data-role="rowfix-reject"/g) || []).length, 4, 'נשארו ארבעה זיהויים לאישור');
   // בחירת מוצר קוראת גם ל-refreshScanHost וגם ל-refreshPriceAuditViews — ועדיין ציור אחד
   await tap(c, 'rowfix-pick', { doc: '0', row: '3', product: 'cream2' });
@@ -376,16 +377,16 @@ test('11. שתי תעודות, והשורה בלי מוצר בשנייה: "2 ה�
   assert.match(gateCard(c), /^2 התעודות נקראו · 4 שורות/); assert.match(gateCard(c), /צריך רק לבחור מוצר לשורה אחת — ואז ממשיכים לקלוט/);
   assert.equal(c.toasts.at(-1), 'התעודות נקראו. צריך רק לבחור מוצר לשורה אחת — ואז ממשיכים לקלוט.');
   const row = section(app(c), '<section data-row-actions data-gate-rows');
-  assert.equal((row.match(/<article/g) || []).length, 1); assert.match(strip(row), /גביע לבן קוד בנייר 77777/);
-  assert.match(row, /data-role="rowfix-pick" data-doc="1" data-row="1"/, 'השורה השנייה של התעודה השנייה');
+  assert.equal((row.match(/<article/g) || []).length, 1); assert.match(strip(row), /מוצר לא מזוהה קוד בשורה 77777 .* · תעודה 2/);
+  assert.match(row, /data-role="rowfix-search" data-doc="1" data-row="1"/, 'השורה השנייה של התעודה השנייה');
   assert.doesNotMatch(screen(c), /לא נסרקה אף יחידה|חסר ₪/);
   assert.equal(c.run(`receiptPickRowProduct(1, 1, 'cream')`), true); runQueued(c);
   assert.equal(modalOpen(c), true, 'הבדיקה נפתחה לבד'); assert.equal(review(c).pending, undefined); assert.equal(review(c).docs.length, 2, 'שתי התעודות ברשימה');
   assert.equal(gateCard(c), '');
 });
 
-test('12. הגרסה (176: חזרות על שבועית), כולל ההערה ב-service worker', () => {
+test('12. הגרסה (177: מוצר לא מזוהה), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'), sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '176';/);
-  assert.match(sw, /^\/\/ גרסה 176 — /);
+  assert.match(html, /const APP_VERSION = '177';/);
+  assert.match(sw, /^\/\/ גרסה 177 — /);
 });

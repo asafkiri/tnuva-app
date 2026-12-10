@@ -137,14 +137,13 @@ test('v158: the identities the price confirmed sit in one card with one button; 
   assert.equal((view.match(/data-role="rowfix-reject"/g) || []).length, 5);
   assert.doesNotMatch(view, /data-role="rowfix-rival"/, 'one button per action: no second button for the same product');
   // סדר: הכרטיס המקובץ, ואחריו שורה 10 (המחלוקת) לפני שורה 11 (הבחירה) — סדר התעודה, לא סדר הסוגים.
-  assert.ok(order(view, 'data-matched-batch', 'הסריקות נחלקו על השורה', 'הקוד שבשורה אינו במאגר — צריך לבחור מוצר'));
+  assert.ok(order(view, 'data-matched-batch', 'הסריקות נחלקו על השורה', 'מוצר לא מזוהה'));
   // מה שכל קריאה קראה — בתוך details, לא על פני הכרטיס; השאלה עצמה גלויה.
   assert.ok(view.indexOf('<details data-row-reads') < view.indexOf('שתי הסריקות של הצילום לא קראו'));
   assert.match(view, /data-dispute-summary>קוד: 4127336 \(קוטג&#039; ועדת מהדרין 9% 250 גרם\) מול 4127329 \(קוטג&#039; ועדת מהדרין 5% 250 גרם\) \/ 4172923</);
   assert.match(view, /data-role="rowfix-pick" data-doc="0" data-row="9" data-product="cottage5"[^>]*>זה קוטג&#039; ועדת מהדרין 5% 250 גרם</, 'the same-price neighbour is one tap, not a search');
   assert.match(view, /data-role="rowfix-confirm" data-doc="0" data-row="9"/);
-  // "המוצר לא ברשימה?" מקופל, ו"הוכרע בלי לשאול אותך" מקופל — נוכחים, לא על פני המסך.
-  assert.match(view, /<div data-row-other-ways[^>]*><details><summary[^>]*>המוצר לא ברשימה\? חפש, סרוק או פתח מוצר חדש<\/summary>/);
+  // "הוכרע בלי לשאול אותך" מקופל — נוכח, לא על פני המסך.
   assert.match(view, /<details data-settled[^>]*><summary[^>]*>מה הוכרע בלי לשאול אותך<\/summary><div[^>]*>2 מחלוקות בין שתי הקריאות הוכרעו מול המאגר · מחלוקת אחת על הקוד הוכרעה לפי הסכמת הקריאות — המחיר אישר · בשורה אחת הקריאות הסכימו על קוד שאינו במאגר\.<\/div>/);
   assert.match(view, /7 שורות דורשות החלטה לפני הקליטה/);
   // ההיפוך נסגר רק כשהמאגר מכריע: 5.36 הוא מחיר החלב, 96 אינו מחיר של דבר.
@@ -172,11 +171,9 @@ test('v158: one tap confirms all five identities as the worker\'s decision; "not
   assert.deepEqual(after.unidentified.find(x => x.line === 4), { line: 4, matched: null, rejected: 'cream' });
   const view = section(again);
   assert.match(view, /אשר את כל 4 הזיהויים/);
-  const card = view.slice(view.indexOf('הזיהוי "שמנת חמוצה 15% רבנות 200 מ&quot;ל" נדחה על ידך'));
-  assert.ok(card.length < view.length, 'the rejected row says so');
-  const picks = [...card.slice(0, card.indexOf('data-row-other-ways')).matchAll(/data-role="rowfix-pick"[^>]*data-product="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(picks, ['cream2']);
-  assert.ok(order(view, 'data-matched-batch', 'נדחה על ידך'), 'the rejected row leaves the batch and takes its place in the paper order');
+  // v177: הכרטיס של השורה שנדחתה — "מוצר לא מזוהה" עם הקוד שבנייר, בלי מועמדים
+  assert.ok(order(view, 'data-matched-batch', 'data-row-code class="font-black text-2xl text-slate-900" dir="ltr">12963746<'), 'the rejected row leaves the batch and takes its place in the paper order');
+  assert.doesNotMatch(view.slice(view.indexOf('>12963746<')), /data-product="cream2"/);
 });
 
 test('v158: the name score counts each printed word once, and "closest name" needs a clear margin', async () => {

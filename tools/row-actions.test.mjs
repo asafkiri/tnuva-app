@@ -506,14 +506,15 @@ test('a product the user picked is acknowledged as their decision, not as the ca
   assert.doesNotMatch(view, /בין שתי הקריאות הוכרע[הו] מול המאגר/, 'the user settled it, not the catalog');
 });
 
-test('a code that swallowed digits from the next column still points at one product', async () => {
+test('a code that swallowed digits from the next column is not offered as a guess (v177); the product picked from the catalog closes the row', async () => {
   // שורה 3: הקוד לא נקרא כלל, הקריאה השנייה נתנה 7296150612 — שמתחיל ב-72961506
   // (פרילי תות, ₪2.58, בדיוק המחיר בשורה). זה המצב של שורה 18 ב-13:50.
   const c = await scanned(secondReadCase(2, '7296150612', null));
   const view = html(c);
-  assert.match(view, /פרילי תות 125 גרם/);
-  assert.match(view, /הקוד שנקרא \(7296150612\) מכיל את 72961506, והמחיר תואם/);
-  c.click('rowfix-pick', null, { doc: '0', row: '2', product: 'p_prili' });
+  const card = view.slice(view.indexOf('data-unknown-row'), view.indexOf('</article>', view.indexOf('data-unknown-row')));
+  assert.doesNotMatch(card, /פרילי תות|72961506/); assert.doesNotMatch(view, /data-role="rowfix-pick"/);
+  assert.match(view, /data-role="rowfix-search" data-doc="0" data-row="2"/);
+  c.click('rowfix-pick', null, { doc: '0', row: '2', product: 'p_prili' }); // מה שהחיפוש במאגר שולח
   const row = JSON.parse(c.run("JSON.stringify(aiScanResponse.scan.documents[0].rows[2])"));
   assert.equal(row.__tnuvaProductId, 'p_prili');
   assert.equal(row.barcodeUserConfirmedFromMethod, 'picked_from_catalog');
@@ -527,19 +528,13 @@ test('a row with no readable price offers no candidates rather than a guess', as
   assert.deepEqual(JSON.parse(candidates), [], 'no price, no shortlist');
 });
 
-test('a product added to the catalog after the scan is still offered as one tap', async () => {
+test('a product added to the catalog after the scan is not offered as a guess (v177)', async () => {
   // בזמן הסריקה הקוד של הקריאה השנייה לא היה במאגר, ולכן לא שויך אוטומטית.
   const c = await scanned(secondReadCase(1, '55503'));
   assert.deepEqual(actions(c).unidentified.map(item => item.line), [2, 3]);
   c.run("products.push({ id: 'p_added', name: 'מוצר שנוסף אחרי הסריקה', barcode: '7290000055503', price: 3.47 });");
   const view = html(c);
-  assert.match(view, /הקוד של הקריאה השנייה, 55503, כן קיים במאגר/);
-  assert.match(view, /מוצר שנוסף אחרי הסריקה/);
-  c.click('rowfix-rival', null, { doc: '0', row: '1' });
-  const row = JSON.parse(c.run("JSON.stringify(aiScanResponse.scan.documents[0].rows[1])"));
-  assert.equal(row.__tnuvaProductId, 'p_added');
-  assert.equal(row.barcodeUserConfirmedFromMethod, 'second_read_code');
-  assert.deepEqual(actions(c).unidentified.map(item => item.line), [3]);
+  assert.doesNotMatch(view, /כן קיים במאגר|מוצר שנוסף אחרי הסריקה|data-role="rowfix-rival"/);
 });
 
 test('a rival code the catalog does not know, or one whose price disagrees, is not offered', async () => {
@@ -811,9 +806,9 @@ test('a code the catalog does not know reaches the receiving screen as a decisio
   assert.deepEqual(list.unidentified.map(row => row.line), [3], 'only the row with no code at all is a question');
   assert.equal(list.autoMatched, 1);
   const view = html(c);
-  assert.match(view, /הקוד שבשורה אינו במאגר/);
+  assert.match(view, /מוצר לא מזוהה/);
   assert.match(view, /סרוק ברקוד מהמוצר/);
-  assert.match(view, /מוצר חדש בלי סריקה/);
+  assert.match(view, /data-role="rowfix-new"/);
   assert.match(view, /שורות דורשות החלטה לפני הקליטה/);
 });
 
