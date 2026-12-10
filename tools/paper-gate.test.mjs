@@ -124,7 +124,7 @@ test('1. שורה אחת בלי מוצר: נשארים במסך הקליטה ע�
   assert.match(card, /מיד אחרי זה הבדיקה שורה-שורה נפתחת לבד, וממשיכים לקלוט את הסחורה\./);
   assert.match(card, /שום דבר לא חסר — עוד לא נספר כלום\.$/);
   assert.doesNotMatch(card, /מה שכבר נסרק נשמר/, 'לא נסרק דבר');
-  assert.doesNotMatch(screen(c), /לא נסרקה אף יחידה|חסר ₪|התעודה נקראה והסכום תואם|הגיע בדיוק מה שכתוב בתעודה/);
+  assert.doesNotMatch(screen(c), /לא נסרקה אף יחידה|חסר ₪|התעודה נקראה והסכום תואם|data-role="rc-quantity-all"/);
   assert.deepEqual(roles(c).filter(r => r.startsWith('rc-quantity')), [], 'כפתורי הבדיקה אינם מוצגים עד שהמוצר נבחר');
   for (const role of ['rowfix-pick', 'rowfix-search', 'rowfix-scan', 'rowfix-new']) assert.ok(roles(c).includes(role), role);
   const page = app(c);
@@ -183,7 +183,7 @@ test('4. גם "הכל הגיע", "חוסרים ועודפים" ו"לא הגיע 
   assert.equal(a.run('currentView'), 'receiving'); assert.equal(a.run('receiptQuantityIntent'), 'all'); assert.equal(json(a, 'testConfirms').length, 0);
   assert.match(gateCard(a), /מיד אחרי זה תופיע לבד השאלה "הכל הגיע כמו בתעודה\?"\./);
   pick(a, 1, 'cottage');
-  assert.equal(json(a, 'testConfirms.at(-1).title'), 'הכל הגיע כמו בתעודה'); assert.equal(a.run('receiptQuantityIntent'), null);
+  assert.equal(json(a, 'testConfirms.at(-1).title'), 'הכל הגיע כמו בתעודה?'); assert.equal(a.run('receiptQuantityIntent'), null);
   const n = await scanned([unknownPaper()], 'none');
   assert.match(gateCard(n), /מיד אחרי זה תופיע לבד השאלה "לא הגיע כלום\?"\./);
   pick(n, 1, 'cottage');
@@ -384,8 +384,8 @@ test('11. שתי תעודות, והשורה בלי מוצר בשנייה: "2 ה�
   assert.equal(gateCard(c), '');
 });
 
-test('12. הגרסה (173: פשוט יותר), כולל ההערה ב-service worker', () => {
+test('12. הגרסה (174: קליטה פשוטה), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'), sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '173';/);
-  assert.match(sw, /^\/\/ גרסה 173 — /);
+  assert.match(html, /const APP_VERSION = '174';/);
+  assert.match(sw, /^\/\/ גרסה 174 — /);
 });

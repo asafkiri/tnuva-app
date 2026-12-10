@@ -150,7 +150,7 @@ test('saving it as a returns paper takes it out of the receiving, which goes on 
   const a = json(c, 'receiptPriceAudit()');
   assert.equal(a.complete, true, 'בדיקת המחירים של שתי התעודות רצה לבד');
   assert.deepEqual(a.documents.map(d => d.index), [0, 1]);
-  assert.match(text(c.run('receiptPriceAuditHtml()')), /המחירים שנבדקו תואמים/);
+  assert.match(text(c.run('receiptPriceAuditHtml()')), /המחירים תואמים ✓/);
 });
 
 test('a receiving kept on the phone from before 170, with the paper already saved: "already saved ✓" and one button that takes it out', async () => {
@@ -268,8 +268,8 @@ test('what counts as a credit note: the title, or a minus on "סהכ חייב מ
   assert.equal(json(vat, 'aiScanResponse.scan.documents.map(tnuvaScanDocIsCredit)')[0], false);
 });
 
-test('the version (173: simpler wording), including the service worker note', () => {
+test('the version (174: simpler receiving), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '173'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 173 — /);
+  assert.match(html, /const APP_VERSION = '174'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 174 — /);
 });

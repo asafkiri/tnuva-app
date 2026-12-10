@@ -89,7 +89,7 @@ test('1. הכלל: כמו בתעודה — "הגיע" (גם בשתי תעודו�
   // חלב 17 = 12 + 5 בשתי התעודות; קוטג׳ 6 = 6; יוגורט 3 מתוך 4; שמנת 3 מתוך 2; מעדן — לא בתעודות
   const ask = scannedThen(r, [['milk', 17], ['cottage', 6], ['yogurt', 3], ['cream', 3], ['pudding', 2]]);
   assert.equal(ask.title, 'בדיקה שורה-שורה'); assert.equal(ask.label, 'התחל בדיקה');
-  assert.equal(ask.message, 'כבר נספרו 31 יח׳ — הם עוברים לרשימה: מוצר שנסרק בדיוק כמו בתעודה מסומן "הגיע", כמות אחרת מסומנת "אחרת" עם המספר, והשאר ממתינים לסימון. מה שנספר ואינו בתעודות יופיע ב"הגיע משהו נוסף". בסיום, הספירה היא מה שסומן בשורות.');
+  assert.equal(ask.message, 'כבר נספרו 31 יח׳ — הן יסומנו ברשימה.');
   assert.equal(review(r).mode, 'lines');
   assert.deepEqual(marks(r), ['ok,ok,qty:3', 'ok,qty:3'], 'חלב בשתי התעודות — "הגיע" בשתיהן; יוגורט ושמנת — "אחרת" עם מה שנסרק');
   assert.deepEqual(review(r).extras.map(x => [x.productId, x.got]), [['pudding', '2']]);
@@ -181,6 +181,6 @@ test('4. שוויון: בדיקה שהתחילה מסריקה ובדיקה שס�
 
 test('5. הגרסה עלתה ל-155, כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '173'/); // גרסה 173: פשוט יותר
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /גרסה 173/);
+  assert.match(html, /const APP_VERSION = '174'/); // גרסה 174: קליטה פשוטה
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /גרסה 174/);
 });

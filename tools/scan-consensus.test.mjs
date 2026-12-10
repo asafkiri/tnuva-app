@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runtime, fixture } from './receipt-scan-harness.mjs';
 
-const notice = /רק קריאה אחת של הצילום הצליחה, והאימות לא הושלם — בדוק את השורות מול הנייר, או צלם שוב\./;
+const notice = /הקריאה לא אומתה — בדוק את השורות מול הנייר, או צלם שוב\./;
 const scanCount = c => c.requests.filter(r => r.url.endsWith('/scan')).length;
 const twoReads = { attempted: true, reads: 2, completedReads: 2, model: 'gpt-5.6-luna', agreed: true, escalated: false,
   escalationModel: null, escalationError: null, reason: null, diffs: [], disputedRows: [], missingRows: [] };
@@ -110,7 +110,7 @@ test('v142: the manual-quantities screen shows the notice too, live and after a 
     assert.equal(c.run('receiptUsesManualQuantities()'), true, label);
     // המסך שצויר כשהפענוח הסתיים, בלי ציור נוסף מצד הבדיקה.
     assert.match(manualScreen(c), /data-manual-receiving/, label);
-    assert.match(manualScreen(c), /הגיע בדיוק מה שכתוב בתעודה\?/, label);
+    assert.match(manualScreen(c), /data-role="rc-quantity-all"[^>]*>הכל הגיע כמו בתעודה</, label);
     assert.match(manualScreen(c), notice, label);
     const restored = runtime('tnuva', { storage: c.storage });
     assert.equal(restored.run('receiptUsesManualQuantities()'), true, label + ' after reload');
@@ -134,7 +134,7 @@ test('v142: on the manual-quantities screen the notice stays above the paper pro
   for (const [label, consensus] of [['old service', twoReads], ['service 18', { ...twoReads, escalationSelected: false, unverifiedSingleRead: false }]]) {
     const c = await scannedManual({ consensus });
     assert.equal(c.run('receiptPaperScanState'), 'ok', label);
-    assert.match(manualScreen(c), /הגיע בדיוק מה שכתוב בתעודה\?/, label);
+    assert.match(manualScreen(c), /data-role="rc-quantity-all"[^>]*>הכל הגיע כמו בתעודה</, label);
     assert.doesNotMatch(manualScreen(c), notice, label);
   }
 });
@@ -142,6 +142,6 @@ test('v142: on the manual-quantities screen the notice stays above the paper pro
 test('v142: with several papers the notice names the one read by a single read', async () => {
   const c = await scanned({ consensus: { ...lone, unverifiedSingleRead: true } }, 2);
   c.run('aiScanDocuments[0].scanResult.consensus = ' + JSON.stringify({ ...twoReads, unverifiedSingleRead: false }) + '; receiptRebuildScanResponse();');
-  assert.match(status(c), /תעודה 2: רק קריאה אחת של הצילום הצליחה/);
+  assert.match(status(c), /תעודה 2: הקריאה לא אומתה/);
   assert.doesNotMatch(status(c), /תעודה 1, 2:|תעודה 1:/);
 });

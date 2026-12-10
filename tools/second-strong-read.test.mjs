@@ -85,7 +85,7 @@ const decided = /הכריע gpt-5\.6-terra בקריאה שלישית\./;
 const fourthDiffers = first => '<div class="mt-1" data-fourth-read>נערכה גם קריאה רביעית של כל התעודה ב־gpt-5.6-terra, והיא לא קראה אותה בדיוק כמו הקריאה שנבחרה' +
   ' (ההבדל הראשון: ' + first + ') — ההכרעה כאן שלך.</div>';
 const fourthFailed = /<div class="mt-1" data-fourth-read>נערכה גם קריאה רביעית של כל התעודה ב־gpt-5\.6-terra, אבל היא לא הושלמה — ההכרעה כאן שלך\.<\/div>/;
-const notice = /רק קריאה אחת של הצילום הצליחה/;
+const notice = /הקריאה לא אומתה — בדוק את השורות/;
 
 test('v143: a field the second strong read accepted is simply not a dispute, and the scan details say which and with what value', async () => {
   const c = await scanned(service({ disputedRows: [],

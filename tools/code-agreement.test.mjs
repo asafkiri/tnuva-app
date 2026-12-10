@@ -88,7 +88,7 @@ test('v150: a strong read that read the code like a cheap read settles the row �
   assert.deepEqual(actions(c), { total: 0, settled: 1, modelSettled: 0, userSettled: 0, agreementSettled: 1, agreementMissing: 0, autoMatched: 0, unidentified: [], disputed: [] });
   // זיהוי ודאי לבדיקת המחירים — לא "שויכה בעזרת המחיר": הבדיקה נשלמת לבד.
   assert.deepEqual(audit(c), { complete: true, capabilities: ['checkable', 'checkable', 'checkable'], products: ['milk', 'cottage5m', 'cottage9m'] });
-  assert.match(c.run('receiptPriceAuditHtml()'), /המחירים שנבדקו תואמים/);
+  assert.match(c.run('receiptPriceAuditHtml()'), /המחירים תואמים ✓/);
   const view = html(c);
   assert.doesNotMatch(view, /שורה אחת דורשת החלטה|אשר זיהוי|שתי הסריקות של הצילום|data-role="rowfix-rival"/);
   assert.match(view, /<section [^>]*>מחלוקת אחת על הקוד הוכרעה לפי הסכמת הקריאות — המחיר אישר\.<\/section>/);
