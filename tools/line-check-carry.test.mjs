@@ -181,6 +181,6 @@ test('4. שוויון: בדיקה שהתחילה מסריקה ובדיקה שס�
 
 test('5. הגרסה עלתה ל-155, כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '174'/); // גרסה 174: קליטה פשוטה
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /גרסה 174/);
+  assert.match(html, /const APP_VERSION = '175'/); // גרסה 175: קליטה פשוטה
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /גרסה 175/);
 });

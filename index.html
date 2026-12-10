@@ -812,7 +812,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '174'; // קליטה פשוטה
+const APP_VERSION = '175'; // שליחה חוזרת
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -2363,7 +2363,7 @@ function handoffEventKind(t) {
   if(!t||!t.closest)return null;
   if(t.closest('#draftHandoffBanner, .t-secondary > summary'))return null;
   if(t.closest('#receiptSummaryModal,#receiptQuantityModal,#aiOrientationModal,#aiLiveCamModal'))return 'receiving';
-  if(t.closest('#sendModal'))return sendCtx&&sendCtx.type==='returns'?null:'order';
+  if(t.closest('#sendModal'))return sendCtx&&(sendCtx.type==='returns'||!sendCtx.resetCurrent)?null:'order'; // שליחה חוזרת לא נוגעת בטיוטה
   if(t.closest('#scanModal'))return scanPurpose==='receiving'||scanPurpose==='linecheck'?'receiving':null; // v153: גם הכרטיס שמעל המצלמה בבדיקה שורה-שורה
   if(t.closest('#qtyModal'))return qtyTarget==='receipt'?'receiving':null;
   return t.closest('#app,#confirmModal,#cartBtn')?handoffKind():null;
@@ -5535,10 +5535,13 @@ async function performSend(contact) {
     window.location.href='https://wa.me/'+phone+'?text='+encodeURIComponent(msg);
     return;
   }
-  saveDraft();
-  const opId = orderDraftId || sendCtx.operationId || (sendCtx.operationId = makeOperationId('order'));
+  // שליחה חוזרת מההיסטוריה היא הזמנה חדשה ונפרדת — לא סוגרת את הטיוטה הפתוחה.
+  // עד עכשיו היא עברה דרך שמירת הטיוטה ונכשלה כשהטיוטה ריקה ("הפעולה לא אושרה").
+  if (resetCurrent) saveDraft();
+  const opId = (resetCurrent && orderDraftId) || sendCtx.operationId || (sendCtx.operationId = makeOperationId('order'));
   const data = { timestamp: Date.now(), sentTo: contact.name, note, items, operationId: opId };
-  const saved = await finishDraft('order',opId,data);
+  const saved = resetCurrent ? await finishDraft('order',opId,data)
+    : await runCloudTask('resend order', { op: 'set', path: dataPath('history', opId), data, operationId: opId });
   if (!saved) return;
   const msg = buildMessage(items, note);
   const url = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(msg);
