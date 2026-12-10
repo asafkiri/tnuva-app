@@ -196,6 +196,18 @@
       </div>
     </div>
 
+    <!-- גרסה 178: תעודה שנקראה כזיכוי בקליטה — שאלה אחת: כן / לא -->
+    <div id="creditAskModal" class="hidden fixed inset-0 bg-black/50 z-[45] items-center justify-center p-6">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-sm shadow-2xl text-center">
+        <img id="creditAskImg" alt="" class="hidden w-full max-h-48 object-contain rounded-xl bg-slate-100 mb-3">
+        <div id="creditAskTitle" class="font-black text-xl text-slate-800"></div>
+        <div id="creditAskSum" class="text-sm text-slate-500 font-bold mt-1"></div>
+        <div class="flex gap-2 mt-4">
+          <button id="creditAskNo" class="btn-tap flex-1 min-h-[48px] py-3 rounded-xl font-black text-lg bg-slate-100 text-slate-700">לא</button>
+          <button id="creditAskYes" class="btn-tap flex-1 min-h-[48px] py-3 rounded-xl font-black text-lg bg-emerald-600 text-white">כן</button>
+        </div>
+      </div>
+    </div>
     <!-- חלון אישור -->
     <div id="shortCreditModal" class="hidden fixed inset-0 bg-black/50 z-[70] items-center justify-center p-6">
       <div class="bg-white rounded-2xl p-5 w-full max-w-sm shadow-2xl">
@@ -812,7 +824,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '177'; // מוצר לא מזוהה
+const APP_VERSION = '178'; // תעודת חזרות בקליטה: שאלה אחת
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -1241,6 +1253,7 @@ function refreshScanHost() {
     else {
       const status = $('rcPaperStatus');
       if (status) status.innerHTML = tnuvaPaperStatusHtml();
+      creditAskSync(); // גרסה 178
       const priceHost = $('rcPriceAudit'); if (priceHost) priceHost.innerHTML = receiptPriceAuditHtml();
       const qtyHost = $('rcQuantityOptions'); if (qtyHost) qtyHost.innerHTML = receiptQuantityButtonsHtml();
       refreshReceiptTotals();
@@ -1292,6 +1305,8 @@ function tnuvaPhotoGateHtml() {
   return '<section class="t-photo ' + (ready ? 'has-paper ' : '') + 'bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">' +
     '<h2 class="text-xl font-black text-slate-800">צילום תעודה</h2>' +
     '<p class="text-sm text-slate-600 mt-1">צלם את כל העמודים, גם את הסיכום שבסוף.</p>' +
+    // גרסה 178: "לא" בשאלה "תעודה 3 היא תעודת חזרות?" — הצילומים נמחקו
+    (!hasPhoto && receiptPaperScanProblems[0] === CREDIT_ASK_RETAKE ? '<div data-credit-retake class="bg-amber-50 text-amber-800 rounded-xl p-3 mt-2 font-black">' + CREDIT_ASK_RETAKE + '</div>' : '') +
     // v174: בלי שורות הסבר — הכפתורים אומרים מה עושים ("הוסף עמוד", "+ תעודה נוספת").
     (aiScanError ? '<div class="bg-amber-50 text-amber-800 rounded-xl p-3 mt-2 text-sm">' + htmlEscape(aiScanError) + '</div>' : '') +
     (aiScanBusy ? '<div class="p-4 font-black text-blue-700">מכין את הצילום…</div>' : cards) +
@@ -2673,6 +2688,7 @@ function updateNavigation(isMain) {
 }
 function renderView() {
   renderDraftHandoffBanner();
+  creditAskSync(); // גרסה 178: יוצאים מהקליטה — השאלה נסגרת
   const isOrder = currentView === 'order';
   const isReturns = currentView === 'returns';
   const isReceiving = currentView === 'receiving';
@@ -4530,6 +4546,80 @@ function retPaperFromReceivingHtml() {
       which + ' היא חשבונית זיכוי, והקריאה שלה לא נסגרה מספיק כדי לשמור ממנה כאן תעודת חזרות. צלם אותה במסך החזרות ("צלם תעודת חזרות מהנהג") או הקלד אותה שם, והוצא אותה מהקליטה:' +
       button('rc-credit-drop', index, 'fa-right-from-bracket', leave(index)) + '</div>';
   }).join('');
+}
+// גרסה 178: תעודה שנקראה כזיכוי בקליטה — במקום הכרטיס ומסך "תעודת חזרות מצילום", שאלה אחת: "תעודה 3 היא תעודת חזרות?".
+// 10.12.2026, בעל העסק: "שיקפוץ כזה מסך … אישור או לא. אם אישור — ישר לבדיקה הרגילה. אם לא — תצלם בבקשה את התעודות שוב."
+// כן: נשמרת כתעודת חזרות מאותה קריאה (אותה שמירה כמו "שמור תעודת חזרות", בלי מסך הבדיקה), יוצאת מהקליטה, והקליטה ממשיכה.
+//     כבר נשמרה — רק יוצאת. הקריאה לא מספיקה לשמירה — יוצאת, ואומרים לצלם אותה במסך החזרות.
+// לא: כל הצילומים של הקליטה נמחקים ומסך הצילום נפתח — "צלם את התעודות שוב".
+// הכרטיס הישן (retPaperFromReceivingHtml) נשאר מתחת לחלון, לקליטה נעולה (טלפון אחר) שבה החלון אינו נפתח.
+let creditAskBusy = false;
+const CREDIT_ASK_RETAKE = 'צלם את התעודות שוב.';
+function creditAskDocIndex() {
+  if (currentView !== 'receiving' || receiptEntryMode !== 'photo' || aiScanBusy || receiptPhotoCaptureOpen) return null;
+  const docs = (typeof aiScanResponse !== 'undefined' && aiScanResponse && aiScanResponse.scan && Array.isArray(aiScanResponse.scan.documents)) ? aiScanResponse.scan.documents : [];
+  const credit = docs.filter(doc => doc && Number.isInteger(Number(doc.noteIndex)) && Number(doc.noteIndex) < (aiScanDocuments || []).length && tnuvaScanDocIsCredit(doc))
+    .sort((a, b) => Number(a.noteIndex) - Number(b.noteIndex))[0];
+  if (!credit) return null;
+  if (!canEditDraft('receiving', true)) return null;
+  return Number(credit.noteIndex);
+}
+function creditAskSync() {
+  const m = $('creditAskModal'); if (!m) return;
+  const index = creditAskBusy ? Number(m.dataset.doc) : creditAskDocIndex();
+  if (index == null || !Number.isInteger(index)) { m.classList.add('hidden'); m.classList.remove('flex'); delete m.dataset.doc; return; }
+  const many = (aiScanDocuments || []).length > 1;
+  m.dataset.doc = String(index);
+  $('creditAskTitle').textContent = many ? 'תעודה ' + (index + 1) + ' היא תעודת חזרות?' : 'זו תעודת חזרות?';
+  let total = null;
+  try { const hit = retPaperReceivingCandidates().find(c => c.index === index); total = hit ? hit.st.paperTotal : null; } catch (e) {}
+  $('creditAskSum').textContent = total != null ? '₪' + fmtMoney(total) : '';
+  const input = aiScanDocuments[index], page = input && input.pages && input.pages[0], src = page && (page.dataUrl || page.previewUrl);
+  const img = $('creditAskImg');
+  if (src) { img.onerror = () => img.classList.add('hidden'); img.src = src; img.classList.remove('hidden'); } else { img.removeAttribute('src'); img.classList.add('hidden'); }
+  $('creditAskYes').disabled = $('creditAskNo').disabled = creditAskBusy;
+  $('creditAskYes').textContent = creditAskBusy ? 'שומר…' : 'כן';
+  m.classList.remove('hidden'); m.classList.add('flex');
+}
+function creditAskDone() { creditAskBusy = false; if (currentView === 'receiving') renderReceiving(); else creditAskSync(); }
+async function creditAskYes() {
+  const index = Number($('creditAskModal').dataset.doc);
+  if (creditAskBusy || !Number.isInteger(index) || !canEditDraft('receiving')) return;
+  let hit = null;
+  try { hit = retPaperReceivingCandidates().find(c => c.index === index) || null; } catch (e) { hit = null; }
+  const drop = text => { if (receivingDropCreditDoc(index, { quiet: true })) { buzz(18); showToast(text, null, null, 3600); } creditAskDone(); };
+  if (!hit) { drop('התעודה יצאה מהקליטה. צלם אותה במסך החזרות.'); return; }
+  if (retPaperSavedFrom(hit.st)) { drop('התעודה כבר נשמרה בחזרות ✓'); return; }
+  const cur = retPaper || retPaperRestore();
+  if (cur && cur.saveTask) { showToast('יש תעודת חזרות מצילום שהשמירה שלה לא הסתיימה — סיים אותה קודם', 'פתח', openReturnsPaper, 5000); return; }
+  const save = async () => {
+    const input = aiScanDocuments[index];
+    hit.st.read.at = Date.now(); hit.st.receivingScanId = (input && input.scanId) || null;
+    retPaper = hit.st; creditAskBusy = true; creditAskSync();
+    try { await retPaperSave({ duplicateOk: true }); }
+    finally { creditAskBusy = false; }
+    // השמירה לא הגיעה לענן — מסך תעודת החזרות, עם "נסה שוב"
+    if (retPaper === hit.st && hit.st.saveTask) { setView('returnsPaper'); return; }
+    creditAskDone();
+  };
+  const dup = retPaperDuplicate(hit.st);
+  if (dup) { showConfirm('ייתכן שהתעודה כבר נשמרה', retPaperDuplicateText(dup), 'זו תעודה אחרת — שמור', () => save()); return; }
+  if (cur && cur.source !== 'receiving' && (cur.read || cur.pages.length || cur.step === 'reading')) {
+    showConfirm('להחליף את התעודה שבצילום?', 'במסך "תעודת חזרות מצילום" כבר יש תעודה שלא נשמרה. היא תוחלף.', 'החלף', () => save()); return;
+  }
+  save();
+}
+function creditAskNo() {
+  if (creditAskBusy || aiScanBusy || receiptEntryMode !== 'photo' || !canEditDraft('receiving')) return;
+  const n = Math.max(1, (aiScanDocuments || []).length);
+  aiScanDocuments = Array.from({ length: n }, (_, i) => ({ noteIndex: i, amount: null, units: null, pages: [] }));
+  reconcileData = null; pendingReceipt = null; receiptDupConfirmed = false; receiptLinesConfirmed = false;
+  receiptReconcileDraft = null; receiptReconcileSession = null; receiptReconcileSource = null;
+  receiptScanChanged();
+  receiptPhotoCaptureOpen = true;
+  receiptPaperScanProblems = [CREDIT_ASK_RETAKE];
+  saveReceiptDraft();
+  creditAskDone();
 }
 // גרסה 170: מה הכפתור הירוק של חשבונית זיכוי בקליטה עושה, בשביל הנוסח של בדיקת המחירים (receiptPriceSummaryHelpHtml): 'save' —
 // שומר כתעודת חזרות ומוציא מהקליטה; 'saved' — הנייר כבר נשמר, הכפתור רק מוציא; 'drop' — אי אפשר לשמור מכאן, הכפתור רק מוציא.
@@ -9341,6 +9431,7 @@ function receivingDropScanDoc(docIndex) {
 
 function renderReceiving() {
   if (currentView === 'home') { renderHome(); return; } // Keep the draft hint in sync after background updates.
+  creditAskSync(); // גרסה 178
   renderDraftHandoffBanner();
   refreshPriceScannerNotice();
   const t = receiptTotals();
@@ -25482,6 +25573,8 @@ $('shortCreditCancel').addEventListener('click', hideShortCreditPrompt);
 $('shortCreditOk').addEventListener('click', confirmShortCredit);
 $('shortCreditAmount').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmShortCredit(); } });
 $('shortCreditModal').addEventListener('click', (e) => { if (e.target === $('shortCreditModal')) hideShortCreditPrompt(); });
+$('creditAskYes').addEventListener('click', () => { creditAskYes(); });
+$('creditAskNo').addEventListener('click', () => { creditAskNo(); });
 // v246: גם הדיאלוג של השלמת סחורה יושב מחוץ ל-#app — מאזינים ישירים
 $('shortGoodsCancel').addEventListener('click', hideShortGoodsPrompt);
 $('shortGoodsOk').addEventListener('click', confirmShortGoodsCredit);

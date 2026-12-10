@@ -1,4 +1,4 @@
-// גרסה 170 — חשבונית זיכוי בקליטה, בלחיצות אמיתיות: Chromium, רוחב טלפון (390px), הדף עצמו.
+// גרסה 170, ומ-178 בשאלה אחת (כן / לא) — חשבונית זיכוי בקליטה, בלחיצות אמיתיות: Chromium, רוחב טלפון (390px), הדף עצמו.
 // קליטה מצילום של שלושה ניירות (שירות הסריקה מוחלף: שתי תעודות משלוח סינתטיות, ו"חש. זיכוי" על ארגזים שהכותרת שלו לא נקראה
 // והסיכום שלו במינוס — כמו ב-8.12) → הכרטיס בקליטה: בלי "הפרש" ובלי "הקלד עם הסיכום המחושב", כפתור ירוק אחד → לחיצה →
 // "תעודת חזרות מצילום" עם ההסבר שהיא תצא מהקליטה → "שמור תעודת חזרות" → חזרה לקליטה עם שתי התעודות, מאותה קריאה, בלי הכפתור,
@@ -79,10 +79,11 @@ aiScanDocuments = [0, 1, 2].map(i => ({ noteIndex: i, amount: null, units: null,
 window.t = { view: () => currentView, docs: () => aiScanDocuments.length, state: () => receiptPaperScanState, step: () => retPaper && retPaper.step,
   saved: () => returns.filter(r => r.fromPaper).map(r => [r.creditStatus, r.creditNoteTotal, r.fromPaper.source]),
   audit: () => { const a = receiptPriceAudit(); return { complete: a.complete, docs: a.documents.map(d => d.index) }; },
+  pages: () => aiScanDocuments.reduce((n, d) => n + d.pages.length, 0),
   scan: () => tnuvaStartPaperScan() };
 window.t.loaded = true;
 `;
-const css = `.hidden{display:none!important}.min-h-\\[44px\\]{min-height:44px}.flex{display:flex}.block{display:block}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}
+const css = `.hidden{display:none!important}.inset-0{top:0;left:0;right:0;bottom:0}.z-\\[45\\]{z-index:45}.max-h-48{max-height:12rem}.min-h-\\[48px\\]{min-height:48px}.min-h-\\[44px\\]{min-height:44px}.flex{display:flex}.block{display:block}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}
 .inset-x-0{left:0;right:0}.bottom-0{bottom:0}.top-1{top:.25rem}.left-1{left:.25rem}.z-20{z-index:20}.z-40{z-index:40}.flex-1{flex:1}.flex-\\[2\\]{flex:2}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}
 .gap-1\\.5{gap:.375rem}.gap-2{gap:.5rem}.w-full{width:100%}.w-9{width:2.25rem}.h-9{height:2.25rem}.w-14{width:3.5rem}.h-28{height:7rem}.w-7{width:1.75rem}.h-7{height:1.75rem}.min-w-0{min-width:0}.shrink-0{flex-shrink:0}.overflow-x-auto{overflow-x:auto}
 .p-3{padding:.75rem}.p-4{padding:1rem}.p-6{padding:1.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-3\\.5{padding-top:.875rem;padding-bottom:.875rem}.py-2\\.5{padding-top:.625rem;padding-bottom:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:.75rem}.mb-24{margin-bottom:6rem}.mt-2{margin-top:.5rem}
@@ -118,53 +119,48 @@ try {
   const noSideScroll = async where => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), true, where + ': אין גלילה לצדדים');
   const tappable = async (locator, where) => { await locator.scrollIntoViewIfNeeded(); const box = await locator.boundingBox(); assert.ok(box && box.height >= 44 && box.width >= 44, where + ': יעד מגע של 44px — ' + JSON.stringify(box)); assert.ok(inWidth(box), where + ': בתוך רוחב המסך — ' + JSON.stringify(box)); return box; };
 
-  // 1. הקליטה: שלושה ניירות נקראים, הזיכוי עוצר אותה — עם כפתור ירוק אחד, בלי "הפרש" ובלי "הקלד עם הסיכום המחושב"
+  // גרסה 178 — 1. הקליטה: שלושה ניירות נקראים, ונפתחת שאלה אחת: "תעודה 3 היא תעודת חזרות?" כן / לא
+  const ask = page.locator('#creditAskModal');
   await page.evaluate(() => t.scan());
   await page.waitForFunction(() => t.state() === 'failed' || t.state() === 'ok', null, { timeout: 15000 });
   assert.equal(await page.evaluate(() => window.scanRequests), 3, 'קריאה אחת לכל נייר');
-  assert.equal(await page.evaluate(() => t.state()), 'failed', 'הזיכוי עוצר את הקליטה עד שהוא יוצא ממנה');
-  const green = page.locator('#app [data-role="rc-credit-to-returns"][data-doc="2"]');
-  assert.equal(await green.count(), 1, 'הכפתור הירוק בקליטה');
-  assert.equal(flat(await green.innerText()), 'שמור את תעודה 3 כתעודת חזרות · ₪337.00');
-  await tappable(green, 'הכפתור הירוק');
-  const screen = flat(await page.locator('#app').innerText());
-  assert.ok(!/הפרש ₪674|אחד משני המספרים נקרא שגוי|הקלד עם הסיכום המחושב/.test(screen), 'בלי כרטיס החשבון על הזיכוי: ' + screen.slice(0, 400));
-  assert.equal(await page.locator('#app [data-role="rc-anchor-entry"]').count(), 0);
-  assert.ok(!/צריך לבחור מוצר/.test(screen), 'הארגזים שבזיכוי אינם מבקשים לבחור מוצר');
-  assert.ok(screen.includes('שמור אותה כתעודת חזרות (הכפתור הירוק למעלה): היא תצא מהקליטה, והבדיקה כאן תרוץ לבד.'), 'בדיקת המחירים אומרת מה לעשות');
-  assert.ok(!screen.includes('אין כאן מה לעשות'), 'ולא "אין כאן מה לעשות"');
-  await noSideScroll('הקליטה עם הזיכוי');
-  await snap('1-receiving-credit', true);
+  await ask.waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(flat(await page.locator('#creditAskTitle').innerText()), 'תעודה 3 היא תעודת חזרות?');
+  assert.equal(flat(await page.locator('#creditAskSum').innerText()), '₪337.00');
+  await tappable(page.locator('#creditAskYes'), '"כן"');
+  await tappable(page.locator('#creditAskNo'), '"לא"');
+  await noSideScroll('השאלה');
+  await snap('1-ask');
 
-  // 2. לחיצה על הכפתור הירוק → "תעודת חזרות מצילום", מאותה קריאה, עם ההסבר שהיא תצא מהקליטה
-  await green.click();
-  await page.waitForFunction(() => t.view() === 'returnsPaper', null, { timeout: 15000 });
-  assert.equal(await page.evaluate(() => t.step()), 'review');
-  assert.equal(await page.evaluate(() => window.scanRequests), 3, 'בלי קריאה נוספת לשירות');
-  const note = page.locator('#app [data-rp-from-receiving]');
-  assert.equal(flat(await note.innerText()), 'נפתח מהקליטה: בשמירה חשבונית הזיכוי יוצאת מהקליטה, וחוזרים לקליטה להמשיך עם שאר התעודות — בלי לצלם שוב.');
-  assert.ok(inWidth(await note.boundingBox()), 'ההסבר בתוך רוחב המסך');
-  await noSideScroll('תעודת החזרות מהקליטה');
-  await snap('2-returns-paper', true);
-
-  // 3. "שמור תעודת חזרות" → חזרה לקליטה, עם שתי התעודות, בלי הכפתור, ובדיקת המחירים רצה
-  const save = page.locator('#app [data-role="ret-paper-save"]');
-  await tappable(save, '"שמור תעודת חזרות"');
-  await save.click();
-  await page.waitForFunction(() => t.view() === 'receiving', null, { timeout: 15000 });
+  // 2. "כן" → נשמרת תעודת חזרות אחת מאותה קריאה, יוצאת מהקליטה, והבדיקה הרגילה רצה — בלי מסך נוסף
+  await page.locator('#creditAskYes').click();
+  await page.waitForFunction(() => t.docs() === 2 && t.state() === 'ok', null, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => t.view()), 'receiving', 'נשארים בקליטה');
   const sets = (await page.evaluate(() => window.cloudWrites)).filter(w => w[0] === 'set' && /\/returns\//.test(w[1]));
   assert.equal(sets.length, 1, 'נכתבה תעודת חזרות אחת');
   assert.equal(sets[0][2].creditStatus, 'ok'); assert.equal(sets[0][2].creditNoteTotal, 337); assert.equal(sets[0][2].fromPaper.source, 'receiving');
-  assert.deepEqual(await page.evaluate(() => t.saved()), [['ok', 337, 'receiving']]);
-  assert.equal(await page.evaluate(() => t.docs()), 2, 'חשבונית הזיכוי יצאה מהקליטה');
-  assert.equal(await page.evaluate(() => t.state()), 'ok', 'הקליטה ממשיכה');
-  assert.equal(await page.evaluate(() => window.scanRequests), 3, 'שתי התעודות האחרות מאותה קריאה');
-  assert.equal(await page.locator('#app [data-role="rc-credit-to-returns"], #app [data-role="rc-credit-drop"]').count(), 0, 'הכפתור לא נשאר');
+  assert.equal(await page.evaluate(() => window.scanRequests), 3, 'בלי קריאה נוספת');
+  await ask.waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal(await page.locator('#app [data-role="rc-credit-to-returns"], #app [data-role="rc-credit-drop"]').count(), 0, 'בלי הכרטיס הישן');
   assert.deepEqual(await page.evaluate(() => t.audit()), { complete: true, docs: [0, 1] });
-  assert.ok(flat(await page.locator('#app').innerText()).includes('המחירים תואמים ✓'), 'בדיקת המחירים רצה לבד');
-  await noSideScroll('הקליטה אחרי השמירה');
-  await snap('3-receiving-after', true);
+  assert.ok(flat(await page.locator('#app').innerText()).includes('המחירים תואמים ✓'), 'הבדיקה הרגילה רצה');
+  await noSideScroll('הקליטה אחרי "כן"');
+  await snap('2-after-yes', true);
+
+  // 3. "לא" → כל הצילומים נמחקים, ומסך הצילום נפתח: "צלם את התעודות שוב"
+  await page.goto(url);
+  await page.waitForFunction(() => window.t && window.t.loaded, null, { timeout: 15000 });
+  await page.evaluate(() => t.scan());
+  await ask.waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('#creditAskNo').click();
+  await ask.waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal(await page.evaluate(() => t.docs()), 3, 'אותו מספר תעודות');
+  assert.equal(await page.evaluate(() => t.pages()), 0, 'בלי צילומים');
+  assert.equal((await page.evaluate(() => window.cloudWrites)).filter(w => /\/returns\//.test(w[1])).length, 0, 'לא נשמרה תעודת חזרות');
+  assert.ok(flat(await page.locator('#app').innerText()).includes('צלם את התעודות שוב'), 'אומר לצלם שוב: ' + flat(await page.locator('#app').innerText()).slice(0, 600));
+  await noSideScroll('אחרי "לא"');
+  await snap('3-after-no');
   assert.deepEqual(errors, [], 'שגיאות דף');
   await context.close();
-  console.log('תנובה: Chromium 390px, לחיצות אמיתיות — קליטה של שלושה ניירות שאחד מהם "חש. זיכוי" שנקרא כחשבונית במינוס: כפתור ירוק אחד (בלי "הפרש" ובלי "הקלד עם הסיכום המחושב"), "תעודת חזרות מצילום" עם ההסבר, "שמור תעודת חזרות" — תעודה אחת, "אומתה", חזרה לקליטה עם שתי התעודות מאותה קריאה, והמחירים נבדקו; בלי שגיאות דף ובלי גלילה לצדדים');
+  console.log('גרסה 178 — תנובה: Chromium 390px, תעודת זיכוי בקליטה: שאלה אחת "תעודה 3 היא תעודת חזרות?"; "כן" שומר תעודת חזרות אחת מאותה קריאה והקליטה ממשיכה עם שתי התעודות; "לא" מוחק את הצילומים ופותח צילום מחדש; בלי שגיאות דף');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

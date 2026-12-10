@@ -270,6 +270,6 @@ test('what counts as a credit note: the title, or a minus on "סהכ חייב מ
 
 test('the version (176: returns open on weekly), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '177'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 177 — /);
+  assert.match(html, /const APP_VERSION = '178'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 178 — /);
 });
