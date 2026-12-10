@@ -812,7 +812,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '175'; // שליחה חוזרת
+const APP_VERSION = '176'; // חזרות נפתחות על שבועית
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -1055,13 +1055,15 @@ function saveReturnsDraft(){
   return ok;
 }
 function restoreReturnsDraft(){
-  try{const raw=JSON.parse(localStorage.getItem(RETURNS_DRAFT_KEY)||'null');if(raw){returnsSlot=localStorage.getItem('tn_returns_active_slot')==='daily'?'daily':'weekly';
+  try{const raw=JSON.parse(localStorage.getItem(RETURNS_DRAFT_KEY)||'null');if(raw){returnsSlot='weekly';
     if(raw.schemaVersion!==3){const copies=returnsRecoveryLocal();for(const slot of ['weekly','daily']){const items=Array.isArray(raw)?(slot==='weekly'?raw:[]):raw.slots?.[slot]||(slot==='weekly'?raw.items:[])||[];if(items.length){const id=raw.draftIds?.[slot]||raw.draftId||'legacy_'+slot;copies['local_'+id]={draftId:id,slot,items,date:raw.dates?.[slot]||'',note:raw.notes?.[slot]||''};}}localStorage.setItem('tn_returns_v133_recovery',JSON.stringify(copies));}
   }}catch(e){showToast('לא ניתן לגבות את טיוטת ההחזרות הישנה. היא נשארה בטלפון.');}
   // אין העלאה של צילום מצב ישן; רק התור המקומי של האירועים חוזר לעבודה.
   ensureReturnsEvents();
 }
-function switchReturnsSlot(slot){if(!['weekly','daily'].includes(slot)||slot===returnsSlot)return;saveReturnsDraft();returnsSlot=slot;try{localStorage.setItem('tn_returns_active_slot',slot);}catch(e){}returnsList=returnsSlots[slot];returnsDocDate=returnsDocDates[slot]||'';renderReturns();}
+// גרסה 176: הטאב לא נשמר — כל כניסה למסך החזרות נפתחת על חזרה שבועית.
+function setReturnsSlot(slot){if(!['weekly','daily'].includes(slot)||slot===returnsSlot)return false;saveReturnsDraft();returnsSlot=slot;returnsList=returnsSlots[slot];returnsDocDate=returnsDocDates[slot]||'';return true;}
+function switchReturnsSlot(slot){if(setReturnsSlot(slot))renderReturns();}
 function returnsRecoveryLocal(){try{return JSON.parse(localStorage.getItem('tn_returns_v133_recovery')||'{}');}catch(e){return {};}}
 function keepReturnsRecovery(){
   const copies=returnsRecoveryLocal();for(const slot of ['weekly','daily']){const items=slot===returnsSlot?returnsList:returnsSlots[slot];if(items.length){const id=returnsDraftIds[slot]||makeOperationId('returns');copies['local_'+id]={draftId:id,slot,items:cloneSafe(items),date:returnsDocDates[slot]||'',note:returnsDraftNotes[slot]||''};}}
@@ -2122,7 +2124,7 @@ function handoffApply(kind,text) {
       localStorage.setItem(ORDER_DRAFT_KEY,JSON.stringify(p));orderState=p.items;orderDraftId=p.draftId;orderDraftNote=p.note||'';setView('order');
     } else {
       const slot=kind.slice(8), next={schemaVersion:2,slots:{...returnsSlots,[slot]:p.items},draftIds:{...returnsDraftIds,[slot]:p.draftId},dates:{...returnsDocDates,[slot]:p.date||''},notes:{...returnsDraftNotes,[slot]:p.note||''},active:slot,updatedAt:Date.now()};
-      localStorage.setItem(RETURNS_DRAFT_KEY,JSON.stringify(next));restoreReturnsDraft();sendCtx=null;hideSend();setView('returns');
+      localStorage.setItem(RETURNS_DRAFT_KEY,JSON.stringify(next));restoreReturnsDraft();sendCtx=null;hideSend();setView('returns',{slot});
     }
   } finally {handoffApplying=false;renderDraftHandoffBanner();}
 }
@@ -2638,6 +2640,8 @@ function rerender() {
 function setView(v, navOpts) {
   navOpts = navOpts || {};
   if (v === 'returnsHistory') v = 'receiptsHistory'; // v122: מסך היסטוריית החזרות אוחד לתוך מסך התעודות — כל הפניה ישנה (גם מהיסטוריית הדפדפן) נוחתת שם
+  // גרסה 176: נכנסים לחזרות ממסך אחר — תמיד חזרה שבועית. חזרה מצילום תעודה נשארת באותו טאב.
+  if (v === 'returns' && currentView !== 'returns' && currentView !== 'returnsPaper') setReturnsSlot(navOpts.slot || 'weekly');
   currentView = v;
   movingId = null;
   if (['home','order','returns','receiving','manage'].includes(v)) mainMode = v;
@@ -3942,7 +3946,7 @@ function renderReturns() {
   const wCnt = (returnsSlot === 'weekly' ? returnsList : returnsSlots.weekly).length;
   const dCnt = (returnsSlot === 'daily' ? returnsList : returnsSlots.daily).length;
   const slotBtn = (key, label, cnt) =>
-    '<button data-role="ret-slot" data-slot="' + key + '" class="btn-tap flex-1 py-2.5 rounded-lg font-black text-sm ' + (returnsSlot === key ? 'bg-white shadow text-emerald-800' : 'text-slate-500') + '">' + label + (cnt ? ' <span class="text-[10px] bg-rose-100 text-rose-700 rounded-full px-1.5">' + cnt + '</span>' : '') + '</button>';
+    '<button data-role="ret-slot" data-slot="' + key + '" class="btn-tap rounded-lg font-black ' + (key === 'weekly' ? 'flex-[1.4] py-3 text-base ' : 'flex-1 py-2.5 text-sm ') + (returnsSlot === key ? 'bg-white shadow text-emerald-800' : 'text-slate-500') + '">' + label + (cnt ? ' <span class="text-[10px] bg-rose-100 text-rose-700 rounded-full px-1.5">' + cnt + '</span>' : '') + '</button>';
   app.innerHTML = histBar + '<div id="returnsEventStatus" class="text-xs text-slate-500 mb-2">'+htmlEscape(returnsEventStatusText())+'</div>'+
     '<div class="flex bg-slate-100 rounded-xl p-1 mb-3 gap-1">' + slotBtn('weekly', 'חזרה שבועית', wCnt) + slotBtn('daily', 'ארגזים יומיים', dCnt) + '</div>' +
     '<button data-role="ret-scan" class="btn-tap w-full bg-blue-600 text-white rounded-2xl py-4 text-lg font-black flex items-center justify-center gap-2 mb-2 shadow-lg"><i class="fa-solid fa-barcode text-xl"></i> סרוק פריט</button>' +
