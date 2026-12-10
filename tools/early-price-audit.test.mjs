@@ -33,7 +33,7 @@ function record(name,c,html){evidence.push({scenario:name,scannedProducts:c.run(
 for(const [name,unit,expected] of [['matching price',5,'match'],['price difference before first counted item',6,'difference']]) test(supplier+': '+name,async()=>{
  const data=fixture({unit}),c=create(data);c.expectedUploads=1;const html=await scan(c,data);
  assert.equal(c.run('receiptList.length'),0);assert.equal(report(c).rows[0].result,expected);assert.equal(requests(c),1);
- assert.match(html,expected==='match'?/המחירים שנבדקו תואמים/:/המחיר בתעודה שונה מהמחיר שבמאגר/);
+ assert.match(html,expected==='match'?/המחירים תואמים ✓/:/המחיר בתעודה שונה מהמחיר שבמאגר/);
  assert.match(html,/מחיר יחידה מודפס: <b>₪[56]\.00/);
  if(expected==='difference'){assert.match(html,/הפרש ליחידה: <b>₪1\.00/);assert.match(html,/הפרש לשורה: <b>₪10\.00/);assert.match(c.node('scanPriceNotice').textContent,/שונה/);}
  assert.equal(report(c).rows.some(r=>['shortage','surplus'].includes(r.result)),false);record(name,c,html);
@@ -44,7 +44,7 @@ test(supplier+': source overwrite cannot compare catalog to itself',async()=>{
  assert.notEqual(report(c).rows[0].result,'match');assert.equal(report(c).rows[0].originalUnitPrice,6);
  if(supplier!=='berman')assert.equal(report(c).rows[0].capability,'source_changed');
  else {assert.equal(report(c).rows[0].result,'difference');assert.equal(report(c).rows[0].adaptedUnitPrice,5);}
- assert.doesNotMatch(view(c),/המחירים שנבדקו תואמים/);assert.equal(requests(c),1);
+ assert.doesNotMatch(view(c),/המחירים תואמים ✓/);assert.equal(requests(c),1);
 });
 test(supplier+': count, exit, refresh and finish retain one source row and original price',async()=>{
  const data=fixture({unit:6}),c=create(data);await scan(c,data);const id=report(c).rows[0].id;
@@ -71,7 +71,7 @@ for(const type of ['missing catalog price','uncertain product','missing paper pr
  if(type==='unknown unit')data.paper.scan.documents[0].rows[0].unitOfMeasure='carton';
  const c=create(data);await scan(c,data);
  if(type==='missing document')c.run("aiScanDocuments.push({noteIndex:1,pages:[],restoredPageCount:1,savedPageCount:1,scanResult:null});saveReceiptDraft()");
- const html=view(c);assert.doesNotMatch(html,/המחירים שנבדקו תואמים/);assert.equal(report(c).complete,false);
+ const html=view(c);assert.doesNotMatch(html,/המחירים תואמים ✓/);assert.equal(report(c).complete,false);
  assert.ok(report(c).rows.some(r=>r.capability!=='checkable'));assert.equal(requests(c),1);
 });
 test(supplier+': multiple documents/pages and repeated product rows keep distinct findings',async()=>{
@@ -116,7 +116,7 @@ if(supplier!=='berman'){
   const data=twoPromoRows({unit:8.82,qty:8,base:8.82},null,25.4),c=create(data);c.expectedUploads=1;const html=await scan(c,data);
   const rows=report(c).rows;assert.equal(rows.length,2);assert.equal(report(c).complete,true);
   assert.ok(rows.every(r=>r.result==='match'));assert.ok(rows.every(r=>Math.abs(r.chargedUnitPrice-7.2324)<=.0001));
-  assert.match(html,/מכסה בדיוק את כל 2 שורות המבצע/);assert.match(html,/המחירים שנבדקו תואמים/);
+  assert.match(html,/מכסה בדיוק את כל 2 שורות המבצע/);assert.match(html,/המחירים תואמים ✓/);
   assert.doesNotMatch(html,/אין מספיק ראיות לשיוך/);assert.equal(requests(c),1);record('two promotion rows, full summary discount',c,html);
  });
  test(supplier+': a short summary discount names the promotion that never landed',async()=>{
@@ -208,14 +208,14 @@ for(const [label,unit,count] of [['shortage only',5,9],['price only',6,10],['pri
 test(supplier+': save failure suspends review until persistence succeeds',async()=>{
  const data=fixture({unit:6}),c=create(data);await scan(c,data);
  const set=c.context.localStorage.setItem;c.context.localStorage.setItem=()=>{throw Error('full storage')};
- c.run('saveReceiptDraft()');assert.equal(report(c).state,'unsaved');assert.doesNotMatch(view(c),/המחירים שנבדקו תואמים/);
+ c.run('saveReceiptDraft()');assert.equal(report(c).state,'unsaved');assert.doesNotMatch(view(c),/המחירים תואמים ✓/);
  c.context.localStorage.setItem=set;c.run('saveReceiptDraft()');assert.equal(report(c).rows[0].result,'difference');assert.equal(requests(c),1);
 });
 test(supplier+': catalog update refreshes price view while physical quantity input keeps focus',async()=>{
  const data=fixture({unit:6}),c=create(data);await scan(c,data);
  const active={tagName:'INPUT',value:'7',selectionStart:1};c.context.document.activeElement=active;c.node('app').contains=()=>true;
  c.run("products[0].price=6;products[0].listPrice=6;rerender()");
- assert.match(c.node('rcPriceAudit').innerHTML,/המחירים שנבדקו תואמים/);assert.equal(active.value,'7');assert.equal(active.selectionStart,1);assert.equal(requests(c),1);
+ assert.match(c.node('rcPriceAudit').innerHTML,/המחירים תואמים ✓/);assert.equal(active.value,'7');assert.equal(active.selectionStart,1);assert.equal(requests(c),1);
 });
 test(supplier+': accepted identity correction rechecks saved original paper locally',async()=>{
  const data=fixture({unit:6}),c=create(data);await scan(c,data);
@@ -282,7 +282,7 @@ test(supplier+': an expired promotion is judged by the document date in both eng
 test(supplier+': a clean review folds into one line and a finding keeps it open',async()=>{
  const clean=fixture({unit:5}),c=create(clean);const quiet=await scan(c,clean);
  assert.match(quiet,/<details data-price-panel>/);
- assert.match(quiet,/המחירים שנבדקו תואמים/);
+ assert.match(quiet,/המחירים תואמים ✓/);
  assert.match(quiet,new RegExp('<summary[^>]*>(?:(?!</summary>)[\\s\\S])*'+report(c).rows.length+' שורות'));
  const gapData=fixture({unit:6}),g=create(gapData);const gap=await scan(g,gapData);
  assert.match(gap,/<details data-price-panel open>/);

@@ -440,7 +440,7 @@ test('a price check missing only price-confirmed matches folds green and asks fo
   assert.match(view, /אין פער מחיר — אין צורך בפעולה · 2 שורות/);
   assert.doesNotMatch(view, /בדיקת המחירים אינה מלאה/);
   assert.doesNotMatch(view, /<details data-price-panel open/, 'folded like a complete check');
-  assert.match(view, /1 שורות נבדקו מול המאגר · שורה אחת שויכה למוצר בעזרת המחיר המודפס\. המחיר בה זהה למחיר המאגר ואין עליו מבצע/);
+  assert.match(view, /1 שורות נבדקו מול המאגר · שורה אחת שויכה לפי המחיר המודפס — הוא כמו במאגר\./);
   // הכרטיס אומר לאיזה מוצר שויכה השורה, ומה נקרא בנייר נשאר לעיון.
   assert.match(view, /YOLO מעדן שכבות שוקולד חלב ולבן 122 גרם/);
   assert.match(view, /בנייר נקרא: מעדן שוקו דל חלב YOLO/);

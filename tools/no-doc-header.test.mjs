@@ -62,7 +62,7 @@ test('an unreadable header no longer fails the photo receiving or the price revi
   assert.equal(a.documents[0].summaryPending, false);
   assert.ok(a.rows.every(r => r.capability === 'checkable' && r.result === 'match'));
   const html = view(c);
-  assert.match(html, /המחירים שנבדקו תואמים/);
+  assert.match(html, /המחירים תואמים ✓/);
   assert.doesNotMatch(html, /הפענוח חלקי|מספר לא נקרא|סוג התעודה|לא נקרא · |שורה לא נקראה/);
 });
 

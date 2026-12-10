@@ -113,7 +113,7 @@ test('saving the reviewed promo resolves the audit, preserves approvals and surv
   assert.equal(read(c, 'receiptRowActions().total'), 0);
   assert.equal(raw(c), before);
   assert.equal(c.run('JSON.stringify(receiptList)'), counted);
-  assert.match(view(c), /המחירים שנבדקו תואמים/);
+  assert.match(view(c), /המחירים תואמים ✓/);
   c.run('saveReceiptDraft()');
   const restored = runtime('tnuva', {storage:c.storage,data:{...structuredClone(fixture),promos:read(c,'promos')}});
   restored.run("todayStr=()=> '2026-10-06';restoreReceiptDraft();");

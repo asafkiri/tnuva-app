@@ -133,7 +133,7 @@ test('picking the first candidate closes the check by itself, as the text promis
   assert.equal(row.barcodeMatchMethod, 'user_confirmed');
   assert.equal(read(c, 'receiptPriceAudit().complete'), true);
   assert.equal(read(c, 'receiptRowActions().total'), 0);
-  assert.match(view(c), /<span role="status">המחירים שנבדקו תואמים · 3 שורות<\/span>/);
+  assert.match(view(c), /<span role="status">המחירים תואמים ✓ · 3 שורות<\/span>/);
   assert.match(view(c), /שורה אחת שויכה על ידך למוצר/);
   assert.equal(c.run('JSON.stringify(receiptList)'), counted, 'the identity does not confirm a received quantity');
 });

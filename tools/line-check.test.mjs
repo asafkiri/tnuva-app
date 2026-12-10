@@ -89,13 +89,13 @@ test('1. הכפתור החדש בשני המסכים של הבדיקה הידנ�
   assert.equal(r.run('receiptCountingMode'), 'manual');
   const manual = r.run('receiptQuantityButtonsHtml()');
   assert.deepEqual([...manual.matchAll(/data-role="(rc-quantity-[a-z]+)"/g)].map(m => m[1]), ['rc-quantity-lines', 'rc-quantity-all', 'rc-quantity-differences', 'rc-quantity-none'], 'החדש ראשון, אחריו שני הקיימים, ובסוף "לא הגיע כלום" (v163)');
-  assert.match(strip(manual), /התעודה נקראה והסכום תואם ✓ הגיע בדיוק מה שכתוב בתעודה\? בדוק שורה-שורה בטלפון כל תעודה בנפרד — בכל שורה: הגיע, כמות אחרת או לא הגיע כן — הכול הגיע כמו בתעודה לא — חסר או עודף משהו תבחר את המוצר ותכתוב כמה יחידות לא הגיע כלום — הכל חסר$/);
+  assert.match(strip(manual), /^התעודה נקראה והסכום תואם ✓ בדיקה שורה-שורה הכל הגיע כמו בתעודה יש חוסרים או עודפים לא הגיע כלום$/);
   // בקליטה בסריקה — בתוך "בדקת ידנית את הכמויות מול התעודה?"
   r.run(`receiptCountingMode = 'scan'`);
   const folded = r.run('receiptQuantityButtonsHtml()');
   assert.match(folded, /<details data-quantity-picker/);
   assert.deepEqual([...folded.matchAll(/data-role="(rc-quantity-[a-z]+)"/g)].map(m => m[1]), ['rc-quantity-toggle', 'rc-quantity-lines', 'rc-quantity-all', 'rc-quantity-differences']);
-  assert.match(strip(folded), /בדקת ידנית את הכמויות מול התעודה\? בדוק שורה-שורה בטלפון כל הכמויות תואמות יש חוסרים או עודפים$/);
+  assert.match(strip(folded), /בדקת ידנית את הכמויות מול התעודה\? בדיקה שורה-שורה הכל הגיע כמו בתעודה יש חוסרים או עודפים$/);
   // הלחיצה במסך — פותחת את הבדיקה
   r.click('rc-quantity-lines');
   assert.equal(review(r).mode, 'lines'); assert.equal(r.run('receiptCountingMode'), 'manual');
@@ -263,7 +263,7 @@ test('5. נשמר בטיוטה וממשיך מאותו מקום; החלון חו
   // "חזרה" ו"יש חוסרים או עודפים" — החלון כמו שהיה תמיד
   again.run('closeReceiptQuantityReview(); startReceiptQuantityReview(false)');
   assert.equal(again.run(`$('receiptQuantityTitle').textContent`), 'חוסרים ועודפים');
-  assert.equal(again.run(`$('receiptQuantityIntro').textContent`), 'חפש את המוצר, בחר "חוסר" או "עודף" וכתוב כמה יחידות. את שאר המוצרים אל תשנה — בסיום הם יאושרו כמו בתעודה.');
+  assert.equal(again.run(`$('receiptQuantityIntro').textContent`), 'חפש מוצר וסמן רק מה שחסר או עודף.');
   assert.equal(again.run(`$('receiptQuantitySearch').classList.contains('hidden')`), false);
   assert.equal(again.run(`$('receiptQuantityProgress').className`), 'hidden text-sm font-black text-slate-700 mt-2');
   assert.equal(again.run(`$('receiptQuantityConfirm').textContent`), 'אשר הפרשים — שאר הכמויות תואמות');

@@ -76,7 +76,7 @@ const actions = c => JSON.parse(c.run(`JSON.stringify((function(){ const a = rec
 const html = c => { c.run('renderReceiving()'); return c.node('app').innerHTML; };
 const decided = /הכריע gpt-5\.6-terra בקריאה שלישית/;
 const witnessOnly = /נערכה קריאה שלישית ב־gpt-5\.6-terra, אבל נבחרה הקריאה שנסגרה טוב יותר מול הנייר — ההכרעה כאן שלך/;
-const notice = /רק קריאה אחת של הצילום הצליחה, והאימות לא הושלם — בדוק את השורות מול הנייר, או צלם שוב\./;
+const notice = /הקריאה לא אומתה — בדוק את השורות מול הנייר, או צלם שוב\./;
 
 test('v142: every /scan request that starts a scan asks for the paper-based selection', async () => {
   // תעודה אחת, שתי תעודות, ומסך "הכמויות נבדקות ידנית".

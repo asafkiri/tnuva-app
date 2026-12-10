@@ -161,7 +161,7 @@ try {
   assert.equal(await page.evaluate(() => window.scanRequests), 3, 'שתי התעודות האחרות מאותה קריאה');
   assert.equal(await page.locator('#app [data-role="rc-credit-to-returns"], #app [data-role="rc-credit-drop"]').count(), 0, 'הכפתור לא נשאר');
   assert.deepEqual(await page.evaluate(() => t.audit()), { complete: true, docs: [0, 1] });
-  assert.ok(flat(await page.locator('#app').innerText()).includes('המחירים שנבדקו תואמים'), 'בדיקת המחירים רצה לבד');
+  assert.ok(flat(await page.locator('#app').innerText()).includes('המחירים תואמים ✓'), 'בדיקת המחירים רצה לבד');
   await noSideScroll('הקליטה אחרי השמירה');
   await snap('3-receiving-after', true);
   assert.deepEqual(errors, [], 'שגיאות דף');
