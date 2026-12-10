@@ -213,12 +213,9 @@ test('v150: an agreed code that is not in the catalog is no dispute and no guess
   assert.deepEqual(actions(missing), { total: 1, settled: 1, modelSettled: 0, userSettled: 0, agreementSettled: 0, agreementMissing: 1, autoMatched: 0,
     unidentified: [{ line: 2, matched: null }], disputed: [] });
   const view = html(missing);
-  assert.match(view, /הקוד שבשורה אינו במאגר — צריך לבחור מוצר/);
-  assert.doesNotMatch(view, /אשר זיהוי|שתי הסריקות של הצילום|ההתאמה הסבירה ביותר|data-role="rowfix-rival"/);
-  assert.ok(view.includes('<div>הקריאות של הצילום הסכימו על הקוד שבשורה, והוא אינו במאגר:</div><div dir="rtl">קוד: קריאה זולה 1 (נבחרה) 4136916 · קריאה זולה 2 4136619 · המודל החזק 4136916</div><div dir="rtl" data-code-agreement>המודל החזק וקריאה זולה קראו שניהם 4136916 — והוא אינו במאגר.</div>'), view);
-  // המועמדים לפי המחיר נשארים לבחירה (פירות יער ב-₪3.69), בלי "ההתאמה הסבירה ביותר".
-  assert.match(view, /איזה מוצר זה\? לחץ על המוצר הנכון ברשימה:/);
-  assert.match(view, /יופלה פירות יער בשמנת 3% 150 גרם/);
+  // v177: כרטיס "מוצר לא מזוהה" עם הקוד שבשורה — בלי מועמדים לפי המחיר ובלי השם שנקרא
+  assert.match(view, /data-row-code[^>]*>4136916</);
+  assert.doesNotMatch(view, /אשר זיהוי|שתי הסריקות של הצילום|ההתאמה הסבירה ביותר|data-role="rowfix-rival"|data-role="rowfix-pick"|יופלה פירות יער|יופ\.שזיף/);
   assert.match(view, /בשורה אחת הקריאות הסכימו על קוד שאינו במאגר/);
   // אותו צילום משירות 19 (בלי הסכמה): תיקון הספרה רץ, פירות יער מחכה לאישור — כמו ב-146.
   const guessed = await scanned({ version: 19, selectedCode: '4136916', line: plum, field: { field: 'code', selected: '4136916', other: '4136619', confirmed: 1 } });

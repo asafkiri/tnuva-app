@@ -812,7 +812,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '176'; // חזרות נפתחות על שבועית
+const APP_VERSION = '177'; // מוצר לא מזוהה
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -7814,7 +7814,7 @@ function receiptPaperGateHtml(gate) {
   const paperRows = docs.reduce((a, d) => a + (Array.isArray(d.rows) ? d.rows.filter(r => r && Number(r.quantity) > 0 && !/פ.?קדון/.test(String(r.description || ''))).length : 0), 0);
   const scannedUnits = receiptList.reduce((a, l) => a + (Number(l && l.qty) || 0), 0);
   const where = (n === 1 ? 'בשורה הזאת האפליקציה לא זיהתה איזה מוצר זה לפי הקוד שבתעודה. היא כאן למטה: '
-    : 'בשורות האלה האפליקציה לא זיהתה איזה מוצר זה לפי הקוד שבתעודה. הן כאן למטה, אחת אחת: ') + 'לוחצים על המוצר הנכון — או מחפשים, סורקים אותו, או פותחים מוצר חדש. ';
+    : 'בשורות האלה האפליקציה לא זיהתה איזה מוצר זה לפי הקוד שבתעודה. הן כאן למטה, אחת אחת: ') + 'סורקים את המוצר, מחפשים אותו, או פותחים מוצר חדש. ';
   return '<div data-paper-gate role="status" class="rounded-2xl border-2 border-amber-300 bg-amber-50 p-4 mb-3">' +
     '<div class="text-sm font-black text-emerald-800"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> ' + (docs.length > 1 ? docs.length + ' התעודות נקראו' : 'התעודה נקראה') +
       ' · ' + receiptLineRowsText(paperRows) + '</div>' +
@@ -14107,7 +14107,7 @@ function receiptPriceSummaryHelpHtml(a, withActions) {
       head('מה המצב?') +
       (p.matches.length ? line('✓ ' + p.one(p.matches.length, 'שורה אחת', '{n} שורות') + ' מתוך ' + p.rows.length + ': המחיר בתעודה תואם למחיר במאגר.') : '') +
       (p.gaps.length ? line(p.one(p.gaps.length, 'בשורה אחת', 'ב-{n} שורות') + ' המחיר בתעודה שונה מהמחיר במאגר — ראה את הכרטיס האדום למעלה.') : '') +
-      (p.unidentified.length ? line(p.one(p.unidentified.length, 'שורה אחת עדיין לא זוהתה: ', '{n} שורות עדיין לא זוהו: ') + names(p.unidentified) +
+      (p.unidentified.length ? line(p.one(p.unidentified.length, 'שורה אחת עדיין לא זוהתה: ', '{n} שורות עדיין לא זוהו: ') + p.unidentified.map(r => 'שורה ' + (r.line != null ? r.line : '?')).join(', ') + // v177: בלי השם שנקרא
         '. בלי לדעת איזה מוצר זה, אי אפשר לבדוק את המחיר ואת ההנחה של השורה.') : '') +
       // v158: כוכבית ליד מוצר בלי מבצע כשההנחה כבר מוסברת — מידע, לא משימה (ראו receiptPriceSummaryPending).
       (p.strayStars.length ? line('<span data-stray-star>' + p.strayStars.map(r => 'בשורה ' + (r.line != null ? r.line : '?') + ' נקראה כוכבית (מבצע) ליד ' + names([r]) +
@@ -14250,7 +14250,7 @@ function receiptPriceAuditHtml(report, options) {
     (withActions && p.unidentified.length ? ' — בכרטיס הסגול למעלה' : '')).join(' · ');
   const cards = a.rows.map(r => { const auto = receiptAutoMatchedProduct(r); return '<article data-price-row="' + htmlEscape(r.id) + '" data-price-result="' + htmlEscape(r.result || r.capability) + '" class="border-t border-slate-200 py-3">' +
     // שורה ששויכה אוטומטית מוצגת בשם המוצר ששויך; מה שנקרא בנייר נשאר לעיון.
-    '<div class="font-black text-base">' + htmlEscape(auto ? auto.product.name : r.name) + '</div>' +
+    '<div class="font-black text-base">' + htmlEscape(auto ? auto.product.name : r.capability === 'unidentified' ? 'מוצר לא מזוהה' : r.name) + '</div>' + // v177: בלי השם שנקרא
     (auto && r.name !== auto.product.name ? '<div class="text-xs text-slate-600">בנייר נקרא: ' + htmlEscape(r.name) + '</div>' : '') +
     '<div class="text-xs text-slate-600">' + htmlEscape(r.code) + ' · כמות בתעודה: ' + (r.quantity == null ? 'חסרה' : r.quantity) + '</div>' +
     // v141: בלי מספר התעודה המודפס ובלי "לא נקרא" — רק מה שעוזר למצוא את השורה בנייר.
@@ -14978,37 +14978,6 @@ function receiptRowHeadHtml(row) {
     (row.originalUnitPrice != null ? ' · ₪' + fmtUnitPrice(row.originalUnitPrice, true) + ' ליח׳' : '') +
     (row.quantity != null && row.originalUnitPrice != null ? ' · ₪' + fmtMoney(r2(row.quantity * row.originalUnitPrice)) : '') + '</div>';
 }
-// v144: הרשימה פתוחה תמיד, והשאלה כתובה במפורש. ב-22.10 המועמדים ישבו מקופלים
-// מאחורי שורת טקסט קטנה ("בחר מוצר מהמאגר · 6 מועמדים לפי המחיר והשם"), ובעל
-// החנות לא הבין שצריך ללחוץ עליה כדי להמשיך. עכשיו כל מועמד הוא כפתור גלוי
-// וממוספר. המועמד שהקוד שנקרא מכיל את הקוד שלו (והמחיר תואם) מסומן כהתאמה
-// הסבירה ביותר, כמו קודם; המועמד שהשם שלו הכי קרוב לשם שבנייר מסומן כך רק
-// כשיש פער ברור ממי שאחריו — בלי פער אין מה לסמן. הבחירה עצמה נשארת לחיצה
-// אחת מפורשת, בלי ללכת לארגז ובלי להקים מוצר חדש.
-function receiptRowCandidatesHtml(row, dispute, hasRival, excludeIds) {
-  const candidates = receiptRowCandidates(row, dispute, excludeIds);
-  if (!candidates.length) return '';
-  const strong = candidates[0].weight >= 100 && !hasRival ? candidates[0] : null;
-  const rest = strong ? candidates.slice(1) : candidates;
-  const closest = !strong && candidates[0].weight > 0 && (candidates.length === 1 || candidates[0].weight - candidates[1].weight >= RECEIPT_CLOSEST_NAME_MARGIN) ? candidates[0] : null;
-  const button = (item, index, classes, mark) => '<button data-role="rowfix-pick" data-doc="' + Number(row.documentIndex) +
-    '" data-row="' + Number(row.sourceIndex) + '" data-product="' + htmlEscape(String(item.product.id)) +
-    '" class="btn-tap w-full text-right rounded-xl py-3 px-3 mt-2 flex items-start gap-2 ' + classes + '">' +
-    '<span class="shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-black border border-current opacity-80">' + index + '</span>' +
-    '<span class="min-w-0 flex-1"><span class="block text-sm font-black leading-snug">' + htmlEscape(item.product.name) + '</span>' +
-    (mark ? '<span class="block text-[11px] font-black mt-0.5">' + mark + '</span>' : '') +
-    // למועמד שהשם שלו מסומן למעלה אין מה לחזור על אותה סיבה בשורה הקטנה.
-    '<span class="block text-[11px] font-bold opacity-80 mt-0.5">₪' + fmtUnitPrice(item.product.price, true) + (item === closest ? '' : ' · ' + htmlEscape(item.reason)) + '</span></span></button>';
-  return '<div data-row-candidates class="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-2.5">' +
-    '<div class="text-sm font-black text-violet-900"><i class="fa-solid fa-hand-pointer ml-1"></i>איזה מוצר זה? לחץ על המוצר הנכון ברשימה:</div>' +
-    // "ברשימה" ולא "במאגר": הרשימה קצרה בכוונה (עד 8), וייתכנו עוד מוצרים באותו מחיר — בשבילם יש "המוצר לא ברשימה?".
-    '<div class="text-[11px] font-bold text-slate-600 mt-1">' + (candidates.length === 1 ? 'ברשימה מוצר אחד מהמאגר' : 'ברשימה ' + candidates.length + ' מוצרים מהמאגר') + ' באותו מחיר כמו בשורה' +
-      (strong ? '; הראשון מתאים גם לקוד שנקרא' : closest ? '; הראשון הוא עם השם הכי דומה לשם שבנייר' : '') + '. הלחיצה משייכת את המוצר לשורה הזאת.</div>' +
-    (strong ? button(strong, 1, 'bg-emerald-600 text-white', 'ההתאמה הסבירה ביותר') : '') +
-    rest.map((item, i) => button(item, i + (strong ? 2 : 1),
-      item === closest ? 'bg-white border-2 border-violet-500 text-violet-900' : 'bg-white border border-violet-300 text-violet-900',
-      item === closest ? 'השם הכי דומה לשם שבנייר' : '')).join('') + '</div>';
-}
 // v158: סדר הכרטיסים הוא סדר התעודה — לפי מספר השורה בנייר, לא לפי סוג הכרטיס. ב-10.11 שורה 28
 // הופיעה לפני שורה 1, כי כרטיסי הזיהוי באו לפני כרטיסי המחלוקת.
 function receiptCardOrderKey(row) {
@@ -15022,17 +14991,6 @@ function receiptReadsDetailsHtml(dispute, summary) {
   if (!inner) return '';
   return '<details data-row-reads class="mt-2"><summary class="cursor-pointer text-[11px] font-bold text-slate-500"><i class="fa-solid fa-circle-info ml-1"></i>' +
     htmlEscape(summary || 'מה קראה כל סריקה') + '</summary>' + inner + '</details>';
-}
-// v144/v158: "המוצר לא ברשימה?" — חיפוש, סריקה ומוצר חדש — בשורה מקופלת אחת, שנפתחת מאליה רק כשאין
-// שום דבר אחר ללחוץ עליו. ב-10.11 הבלוק הזה, עם פסקת ההסבר ושלושת הכפתורים, חזר שמונה פעמים.
-function receiptRowOtherWaysHtml(row, title, open, scanPrimary) {
-  return '<div data-row-other-ways class="mt-3 pt-2 border-t border-violet-100"><details' + (open ? ' open' : '') + '>' +
-    '<summary class="cursor-pointer text-xs font-black text-slate-700">' + htmlEscape(title) + '</summary>' +
-    receiptRowActionButton('rowfix-search', row, '<i class="fa-solid fa-magnifying-glass ml-1"></i>חפש לפי שם או ברקוד', 'bg-violet-50 border border-violet-300 text-violet-900 w-full mt-2') +
-    '<div class="grid grid-cols-2 gap-2 mt-2">' +
-      receiptRowActionButton('rowfix-scan', row, '<i class="fa-solid fa-barcode ml-1"></i>סרוק ברקוד מהמוצר', scanPrimary ? 'bg-violet-600 text-white' : 'bg-white border border-violet-300 text-violet-800') +
-      receiptRowActionButton('rowfix-new', row, '<i class="fa-solid fa-plus ml-1"></i>מוצר חדש בלי סריקה', 'bg-white border border-violet-300 text-violet-800') +
-    '</div></details></div>';
 }
 // v158: הזיהויים לפי המחיר (תיקון ספרה, הקוד שקריאה אחרת קראה) — בכרטיס אחד, עם כפתור אחד לכולם.
 // לכל שורה: מה נקרא בנייר, מה זוהה, והקוד שבמאגר — כדי שהעובד יוכל להשוות אותו לעמודת הקוד שעל
@@ -15066,26 +15024,25 @@ function receiptMatchedBatchHtml(list) {
     (many ? '<button data-role="rowfix-pick-all" class="btn-tap w-full rounded-lg py-3 px-3 mt-2 text-sm font-black bg-violet-600 text-white"><i class="fa-solid fa-check-double ml-1"></i>אשר את כל ' + list.length + ' הזיהויים</button>' : '') +
     rows + '</article>';
 }
-// v158: כרטיס בחירה — הקוד שבשורה אינו במאגר ואין זיהוי לפי המחיר. הרשימה פתוחה (v144), הדרכים האחרות
-// מקופלות, ומה שכל קריאה קראה בסוף, מאחורי "פרטים".
-function receiptIdentifyCardHtml({ row, dispute, rejected }) {
-  const exclude = rejected ? String(rejected.id) : null;
-  const found = receiptRivalCandidate(row, dispute);
-  const rival = found && (!exclude || String(found.product.id) !== exclude) ? found : null;
-  // המוצר של התיבה הירוקה אינו חוזר גם ברשימה; מוצר שנדחה אינו מוצע שוב.
-  const candidates = receiptRowCandidatesHtml(row, dispute, !!rival, [exclude, rival ? String(rival.product.id) : null]);
-  const nothingElse = !rival && !candidates;
-  return '<article class="rounded-xl border border-violet-200 bg-white p-3 mt-2">' +
-    '<div class="text-[10px] font-black text-violet-700"><i class="fa-solid fa-circle-plus ml-1"></i>הקוד שבשורה אינו במאגר — צריך לבחור מוצר</div>' +
-    receiptRowHeadHtml(row) +
-    (rejected ? '<div class="mt-1 text-[11px] font-bold text-slate-500">הזיהוי "' + htmlEscape(rejected.name) + '" נדחה על ידך — בחר מוצר אחר.</div>' : '') +
-    (rival ? '<div class="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-[11px] font-bold text-emerald-900">' +
-      'הקוד של הקריאה השנייה, ' + htmlEscape(rival.code) + ', כן קיים במאגר: <b>' + htmlEscape(rival.product.name) + '</b> — ₪' +
-      fmtUnitPrice(rival.product.price, true) + ', בדיוק המחיר שמודפס בשורה.</div>' +
-      receiptRowActionButton('rowfix-rival', row, '<i class="fa-solid fa-check ml-1"></i>זה המוצר — שייך את השורה', 'bg-emerald-600 text-white w-full mt-2') : '') +
-    candidates +
-    receiptRowOtherWaysHtml(row, nothingElse ? 'איך מזהים את המוצר?' : 'המוצר לא ברשימה? חפש, סרוק או פתח מוצר חדש', nothingElse, nothingElse) +
-    receiptReadsDetailsHtml(dispute) + '</article>';
+// v177: מוצר לא מזוהה — הקוד שבשורה, וזהו. בעל העסק (10.12.2026): "כאשר יש מוצר שלא במערכת הוא נותן אופציות למוצרים שזה
+// יכול להיות, או שהוא נותן שם שגוי למוצר — המשתמשים פשוט מתבלבלים. הוא צריך לתת את השורה, את הברקוד, וזהו, ולתת למשתמש להכניס
+// את המוצר." עד 176 הכרטיס הציג את השם שנקרא, רשימת מועמדים לפי המחיר ו"זה המוצר" לקוד של קריאה אחרת. עכשיו: הקוד שבנייר,
+// כמות ומחיר, בלי השם שנקרא; וסריקת הברקוד מהמוצר, חיפוש או מוצר חדש. (שורה שהקוד שלה זוהה לפי המחיר נשארת בכרטיס "אשר זיהוי".)
+function receiptIdentifyCardHtml({ row }) {
+  const code = String(row.code || '').trim();
+  return '<article data-unknown-row class="rounded-xl border border-violet-200 bg-white p-3 mt-2">' +
+    '<div class="font-black text-base text-violet-900">מוצר לא מזוהה</div>' +
+    (code ? '<div class="text-xs text-slate-600 mt-2">קוד בשורה</div><div data-row-code class="font-black text-2xl text-slate-900" dir="ltr">' + htmlEscape(code) + '</div>'
+      : '<p class="mt-2 font-bold">הקוד לא נקרא.</p>') +
+    '<div class="text-[11px] font-bold text-slate-500 mt-1">' + (row.quantity == null ? 'כמות לא נקראה' : row.quantity + ' יח׳ בנייר') +
+      (row.originalUnitPrice != null ? ' · ₪' + fmtUnitPrice(row.originalUnitPrice, true) + ' ליח׳' : '') +
+      (row.quantity != null && row.originalUnitPrice != null ? ' · ₪' + fmtMoney(r2(row.quantity * row.originalUnitPrice)) : '') +
+      (row.line != null ? ' · שורה ' + row.line : '') + (paperDocOrdinal(row.documentIndex) ? ' · ' + paperDocOrdinal(row.documentIndex) : '') + '</div>' +
+    receiptRowActionButton('rowfix-scan', row, '<i class="fa-solid fa-barcode ml-1"></i>סרוק ברקוד מהמוצר', 'bg-violet-600 text-white w-full mt-3') +
+    '<div class="grid grid-cols-2 gap-2 mt-2">' +
+      receiptRowActionButton('rowfix-search', row, '<i class="fa-solid fa-magnifying-glass ml-1"></i>חפש במאגר', 'bg-white border border-violet-300 text-violet-800') +
+      receiptRowActionButton('rowfix-new', row, '<i class="fa-solid fa-plus ml-1"></i>מוצר חדש', 'bg-white border border-violet-300 text-violet-800') +
+    '</div></article>';
 }
 // v158: שורת הסיכום של מחלוקת — העובדות בלבד: איזה שדה, מה נקרא ומה הקריאה האחרת קראה; לקוד — גם
 // שם המוצר של כל קוד כשהוא במאגר. הנימוקים (מי הכריע, קריאה שלישית ורביעית) נשארים ב"פרטים".
