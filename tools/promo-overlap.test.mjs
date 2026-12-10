@@ -273,8 +273,8 @@ test('6. עורך המבצע: מי קובע על המוצרים שבסל — ו�
   assert.equal(r.run(`promoCoveredBy(promos[0])`), null, 'במסך המבצעים — לא "כפול"');
 });
 
-test('7. הגרסה (175: שליחה חוזרת), כולל ההערה ב-service worker', () => {
+test('7. הגרסה (176: חזרות על שבועית), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '175'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 175 — /);
+  assert.match(html, /const APP_VERSION = '176'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 176 — /);
 });

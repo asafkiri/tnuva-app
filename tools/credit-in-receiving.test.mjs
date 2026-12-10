@@ -268,8 +268,8 @@ test('what counts as a credit note: the title, or a minus on "סהכ חייב מ
   assert.equal(json(vat, 'aiScanResponse.scan.documents.map(tnuvaScanDocIsCredit)')[0], false);
 });
 
-test('the version (175: resend fix), including the service worker note', () => {
+test('the version (176: returns open on weekly), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '175'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 175 — /);
+  assert.match(html, /const APP_VERSION = '176'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 176 — /);
 });
