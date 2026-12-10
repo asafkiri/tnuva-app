@@ -621,8 +621,8 @@ test('11. הרשימה אינה מריצה את בדיקת המחירים המל
 
 test('12. הגרסה (176), כולל ההערה ב-service worker; החלון החדש בדף; ומסך עריכת התעודה שומר בדיוק כמו קודם', async () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '177'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 177 — /);
+  assert.match(html, /const APP_VERSION = '178'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 178 — /);
   // החלון: מעל חלון הבדיקה שורה-שורה (70) וחלון הסיכום (65), מתחת לחיווי "שומר לענן" (100)
   assert.match(html, /<div id="paperPromoModal" role="dialog" aria-modal="true" aria-label="פתיחת מבצע מהתעודה" class="hidden fixed inset-0 bg-slate-900\/60 backdrop-blur-sm items-center justify-center p-4 z-\[90\]" dir="rtl">/);
   assert.match(html, /<div id="receiptQuantityModal"[^>]* z-\[70\]"/);

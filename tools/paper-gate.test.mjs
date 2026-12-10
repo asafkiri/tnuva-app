@@ -387,6 +387,6 @@ test('11. שתי תעודות, והשורה בלי מוצר בשנייה: "2 ה�
 
 test('12. הגרסה (177: מוצר לא מזוהה), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8'), sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '177';/);
-  assert.match(sw, /^\/\/ גרסה 177 — /);
+  assert.match(html, /const APP_VERSION = '178';/);
+  assert.match(sw, /^\/\/ גרסה 178 — /);
 });
