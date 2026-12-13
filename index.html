@@ -824,7 +824,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '178'; // תעודת חזרות בקליטה: שאלה אחת
+const APP_VERSION = '179'; // ברקוד גדול ומודגש ברשימת החזרות
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -3934,18 +3934,18 @@ function buildReturnRow(it) {
   }
   const idInfo = it.manual
     ? '<div class="text-[11px] text-amber-600 font-bold mt-0.5"><i class="fa-solid fa-pen"></i> ידני · ₪' + fmtMoney(Number(it.unitPrice) || 0) + ' ליח׳ (ללא מע״מ)</div>'
-    : '<button data-role="edit-barcode" data-id="' + htmlEscape(it.productId) + '" class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1"><i class="fa-solid fa-barcode"></i> ' + htmlEscape(it.barcode || 'ללא ברקוד') + ' <i class="fa-solid fa-pen text-[9px] opacity-60"></i></button>' + promoInfo;
-  return '<div class="flex items-center gap-2 p-2.5 bg-white border border-slate-100 rounded-2xl shadow-sm" data-rid="' + it.productId + '">' +
-    '<div class="flex-1 min-w-0">' +
+    : '<button data-role="edit-barcode" data-id="' + htmlEscape(it.productId) + '" class="mt-0.5 flex max-w-full items-center gap-1 text-base leading-tight font-extrabold tabular-nums text-slate-800"><i class="fa-solid fa-barcode text-xs opacity-60"></i><bdi class="min-w-0">' + htmlEscape(it.barcode || 'ללא ברקוד') + '</bdi><i class="fa-solid fa-pen text-[10px] opacity-60"></i></button>' + promoInfo;
+  return '<div class="flex flex-wrap items-center gap-2 p-2.5 bg-white border border-slate-100 rounded-2xl shadow-sm" data-rid="' + it.productId + '">' +
+    '<div class="flex-1 max-w-full break-words">' +
       '<div class="font-bold text-slate-800 text-sm leading-tight">' + htmlEscape(it.name) + '</div>' +
       idInfo +
     '</div>' +
-    '<div class="flex items-center gap-1 shrink-0">' +
+    '<div class="flex items-center gap-1 shrink-0 mr-auto">' +
       '<button data-role="ret-minus" data-id="' + it.productId + '" class="btn-tap w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center" aria-label="הפחת יחידה"><i class="fa-solid fa-minus text-xs"></i></button>' +
       '<span class="w-9 text-center font-black text-slate-800" id="retqty-' + it.productId + '">' + it.qty + '</span>' +
       '<button data-role="ret-plus" data-id="' + it.productId + '" class="btn-tap w-11 h-11 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center" aria-label="הוסף יחידה"><i class="fa-solid fa-plus text-xs"></i></button>' +
+      '<button data-role="ret-remove" data-id="' + it.productId + '" class="btn-tap mr-1 p-2 text-red-500"><i class="fa-solid fa-trash-can"></i></button>' +
     '</div>' +
-    '<button data-role="ret-remove" data-id="' + it.productId + '" class="btn-tap shrink-0 p-2 text-red-500"><i class="fa-solid fa-trash-can"></i></button>' +
   '</div>';
 }
 // v249: תעודת חזרות פתוחה לאימות — באנר אדום בכל המסכים הראשיים (הזמנה, חזרות,
