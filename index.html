@@ -824,7 +824,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '180'; // תיקון חשבונית ספק שהוחלפה
+const APP_VERSION = '181'; // התאמת התעודה בשמירת כמויות הנייר
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -2582,7 +2582,7 @@ function startListeners() {
   const rcRef = collection(db, 'artifacts', appId, 'public', 'data', 'receipts');
   const rcQ = query(rcRef, orderBy('timestamp', 'desc'), limit(100));
   onSnapshot(rcQ, (snap) => {
-    receipts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    receipts = snap.docs.map(d => autoCorrectedReceipt({ id: d.id, ...d.data() }));
     if(snap.metadata&&snap.metadata.fromCache===false)Object.values(draftHandoffs).forEach(h=>h.tidy());
     // v22: תעודה שהוקלדה באיחור יושבת במקומה לפי תאריך הנייר, לא לפי רגע ההקלדה
     receipts.sort((a, b) => {
@@ -20345,93 +20345,121 @@ function presentReconcileSummary(lines, ex, open, extra) {
     (receiptNoteTotal != null ? '<div class="text-[11px] text-slate-400 mt-1">סכום התעודה מהספק: ₪' + fmtMoney(receiptNoteTotal) + '</div>' : '');
   const m = $('receiptSummaryModal'); m.classList.remove('hidden'); m.classList.add('flex');
 }
-// v180: חשבונית מתוקנת אינה שינוי ספירה. רק לאחר תיקון כל שורות הכמות,
-// וכשהנייר החדש תואם בדיוק לשורות ולכסף, מחליפים את עוגני הנייר המקורי.
-// לא מוחקים זיכויים, קיזוזים או פערי מחיר; במקרים כאלה נדרש בירור רגיל.
-function receiptCanReplaceInvoice(rc) {
+// v181: שמירת כמויות הנייר היא האישור. משנים את הסכום רק אם השורות
+// המקוריות מסבירות בדיוק את הסכום הקודם, וכל הכמויות המתוקנות תואמות.
+const receiptFixSources = new WeakMap();
+function receiptPaperCorrection(rc, before, after) {
   if (!rc || receiptAwaitingDoc(rc) || rc.invoiceCorrection || rc.offsetClosed ||
       !Array.isArray(rc.noteParts) || rc.noteParts.length !== 1 ||
       !(Number(rc.noteTotalInc) > 0) || rc.supplierCreditClaim || rc.shortGoodsCredit ||
-      ['externalOffsets','shortCreditNotes','overChargeNotes','canceledOffsetIds','supplierPromoMismatchItems'].some(k => (rc[k] || []).length)) return false;
-  const di = receiptDiscrepancyInfo(rc);
-  if (!di.amountGapOpen || di.unresolvedUnitsGap || di.shortItems.length || di.overItems.length || di.priceOffsets.length) return false;
-  if ((rc.aiAudit?.findings || []).some(f => f && ['price', 'promo_missing'].includes(f.type)) ||
-      (rc.priceAudit?.rows || []).some(r => r && r.result === 'difference')) return false;
+      ['externalOffsets','shortCreditNotes','overChargeNotes','canceledOffsetIds','supplierPromoMismatchItems'].some(k => (rc[k] || []).length)) return null;
+  const paper = normNote(rc.noteParts[0]);
+  if (moneyDiffCents(paper.amount, rc.noteTotalInc) || !before?.length || !after?.length ||
+      receiptDiscrepancyInfo(rc).aiAuditOpen || rc.priceAudit?.complete === false ||
+      (rc.aiAudit?.findings || []).some(f => f && ['price','promo_missing'].includes(f.type)) ||
+      (rc.priceAudit?.rows || []).some(r => r && r.result === 'difference')) return null;
   const docs = receiptStoredScan(rc)?.scan?.documents || [];
-  if (docs.some(d => d && (d.__tnuvaCredit || d.docType === 'credit' || Number(d.__tnuvaPaper?.returnsPrintedLines || d.returnsPrintedLines) > 0 ||
-      (d.__tnuvaPaper?.rows || d.rows || []).some(row => row && row.section === 'returns' && !retPaperZeroRow(row))))) return false;
-  const items = rc.items || [];
-  return items.length > 0 && items.every(l => l && Number(l.qty) > 0 &&
-    (l.noteQty == null || Number(l.noteQty) === Number(l.qty)) &&
-    l.unitPrice != null && Number.isFinite(Number(l.unitPrice)) && Number(l.unitPrice) >= 0);
+  if ((rc.paperScan && !docs.length) || docs.length > 1 || docs.some(d => d && (d.__tnuvaCredit || d.docType === 'credit' || Number(d.__tnuvaPaper?.returnsPrintedLines || d.returnsPrintedLines) > 0 ||
+      (d.__tnuvaPaper?.rows || d.rows || []).some(row => row && row.section === 'returns' && !retPaperZeroRow(row))))) return null;
+
+  const byId = new Map(after.map(l => [l.productId, l]));
+  if (byId.size !== after.length || new Set(before.map(l => l.productId)).size !== before.length) return null;
+  let oldGross = 0, gross = 0, oldLines = 0, lines = 0, oldUnits = 0, units = 0, changed = false;
+  for (const old of before) {
+    const l = byId.get(old.productId);
+    const was = Number(old.noteQty ?? old.qty), now = Number(l?.noteQty ?? l?.qty ?? 0);
+    if (!old.productId || !Number.isSafeInteger(was) || was < 0 || !Number.isSafeInteger(now) || now < 0 ||
+        old.unitPrice == null || !Number.isFinite(Number(old.unitPrice)) || Number(old.unitPrice) < 0 ||
+        (l && (l.unitPrice == null || !Number.isFinite(Number(l.unitPrice)) ||
+          Math.abs(Number(l.unitPrice) - Number(old.unitPrice)) > 1e-6 || Number(l.qty) !== now)) ||
+        (!l && Number(old.qty) !== 0)) return null;
+    byId.delete(old.productId);
+    changed ||= was !== now;
+    oldGross += lineTotalFromUnit(old.unitPrice, was);
+    gross += lineTotalFromUnit(l?.unitPrice, now);
+    if (!old.isDeposit && !String(old.productId).startsWith('deposit-')) {
+      if (was) oldLines++;
+      if (now) lines++;
+      oldUnits += was;
+      units += now;
+    }
+  }
+  const discount = Number(rc.supplierDiscount ?? 0);
+  gross = r2(gross);
+  const amount = r2(gross - discount);
+  if (!changed || byId.size || !lines || !Number.isFinite(discount) || !(amount > 0) ||
+      moneyDiffCents(r2(oldGross) - discount, paper.amount) ||
+      (paper.lines != null && paper.lines !== oldLines) || (paper.units != null && paper.units !== oldUnits)) return null;
+  return {amount, gross, lines, units:paper.units == null ? null : units};
 }
-function receiptInvoiceCorrectionPlan(rc, rawAmount, rawLines, rawNumber, at = Date.now()) {
-  if (!receiptCanReplaceInvoice(rc)) throw Error('אפשר לעדכן חשבונית רק אחרי שכל פערי הכמות תוקנו, בלי זיכוי, קיזוז או פער מחיר פתוח.');
-  const amountText = String(rawAmount ?? '').trim().replace(',', '.');
-  const linesText = String(rawLines ?? '').trim();
-  const number = String(rawNumber ?? '').trim();
-  if (!/^\d+(?:\.\d{1,2})?$/.test(amountText) || !(Number(amountText) > 0) ||
-      !/^\d+$/.test(linesText) || !Number.isSafeInteger(Number(linesText)) || !(Number(linesText) > 0) ||
-      !/^\d{1,32}$/.test(number)) throw Error('הזן את סכום החשבונית ללא מע״מ, מספר הפריטים ומספר החשבונית החדשה.');
-  const amount = r2(Number(amountText)), lines = Number(linesText);
-  const items = rc.items;
-  const count = items.filter(l => !l.isDeposit && !String(l.productId || '').startsWith('deposit-')).length;
-  if (lines !== count) throw Error('מספר הפריטים בחשבונית החדשה (' + lines + ') אינו תואם לשורות בתעודה (' + count + ').');
-  const gross = r2(items.reduce((sum, l) => sum + lineTotalFromUnit(l.unitPrice, l.qty), 0));
-  const calculated = r2(gross - (Number(rc.supplierDiscount) || 0));
-  if (moneyDiffCents(amount, calculated) !== 0) throw Error('סכום החשבונית החדשה אינו תואם לפריטים: ₪' + fmtMoney(calculated) + '. יש לתקן את ההפרשים לפני העדכון.');
-  // שומרים את הסריקה המקורית כהיסטוריה, לא כראיה שעדיין קובעת את היתרה.
+function receiptPaperCorrectionUpdate(rc, plan, at, method) {
+  const {amount, gross, lines, units} = plan;
   const original = {};
-  ['noteTotalInc','noteParts','unresolvedAmountGap','unresolvedUnitsGap','quantityCheck','aiAudit','priceAudit','paperScan','scanAudit'].forEach(k => {
+  ['noteTotalInc','noteParts','items','unresolvedAmountGap','unresolvedUnitsGap','quantityCheck','aiAudit','priceAudit','paperScan','scanAudit'].forEach(k => {
     if (rc[k] != null) original[k] = rc[k];
   });
   return {
-    noteTotalInc: amount, noteParts: [{amount, lines, units: null}],
-    count: items.length, totalExVat: amount, totalIncVat: amountIncForDoc(rc, amount),
-    receivedExVat: calculated, calculatedExVat: calculated, grossExVat: gross,
+    noteTotalInc: amount, noteParts: [{amount, lines, units}],
+    totalExVat: amount, totalIncVat: amountIncForDoc(rc, amount),
+    receivedExVat: amount, calculatedExVat: amount, grossExVat: gross,
     unresolvedAmountGap: 0, unresolvedUnitsGap: 0, roundingAdjustment: 0, status: 'ok',
     quantityCheck: {method:'corrected_invoice', confirmedAt:at, differences:[]},
     aiAudit: null, priceAudit: null, paperScan: null, scanAudit: null,
-    invoiceCorrection: {at, number, amount, lines, original: cloneSafe(original)}
+    invoiceCorrection: {at, method, amount, lines, original: cloneSafe(original)}
   };
 }
-function closeReceiptInvoiceCorrection() {
-  const el = $('receiptInvoiceCorrectionOverlay'); if (el) el.remove();
+function receiptFixPaperPlan() {
+  const rc = receiptFixSources.get(receiptFix);
+  if (!rc || receiptDiscrepancyInfo(rc).unresolvedUnitsGap) return null;
+  if (Number(rc.unresolvedAmountGap)) {
+    // התיקון נעשה בכמה שמירות. השווה גם לשורות המקוריות שכבר הוסרו.
+    const items = receiptFix.items.filter(l => l.qty || l.noteQty);
+    if (!rc.items.some(l => l.noteQty != null && Number(l.noteQty) !== Number(l.qty)) ||
+        receiptFix.items.some(l => l.qty !== l.noteQty)) return null;
+    const gap = r2(rc.noteTotalInc - receiptFixTotals().calculatedEx);
+    return savedPaperCorrectionPlan({...rc, items, unresolvedAmountGap:gap});
+  }
+  return receiptPaperCorrection(rc, rc.items, receiptFix.items);
 }
-function openReceiptInvoiceCorrection(id) {
-  const rc = receipts.find(x => x.id === id);
-  if (!receiptCanReplaceInvoice(rc)) { showToast('קודם תקן את ההפרשים בשורות התעודה.', null, null, 3500); return; }
-  const expected = cloneSafe(rc);
-  closeReceiptInvoiceCorrection();
-  const ov = document.createElement('div');
-  ov.id = 'receiptInvoiceCorrectionOverlay';
-  ov.className = 'fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4';
-  ov.innerHTML = '<div class="bg-white w-full max-w-md rounded-2xl p-4 shadow-2xl space-y-3">' +
-    '<div class="font-black text-lg text-slate-800">התקבלה תעודה מתוקנת</div>' +
-    '<div class="text-sm text-slate-600 font-bold">חשבונית מקורית: ₪' + fmtMoney(rc.noteTotalInc) + '. הזן את הנתונים המודפסים בחשבונית החדשה, לא את הסכום שחושב באפליקציה.</div>' +
-    '<label class="block text-xs font-bold text-slate-600">סכום חדש ללא מע״מ<input id="correctedInvoiceAmount" inputmode="decimal" type="text" class="block w-full border rounded-xl p-3 text-lg text-center font-black mt-1" placeholder="0.00"></label>' +
-    '<label class="block text-xs font-bold text-slate-600">מספר פריטים בחשבונית החדשה<input id="correctedInvoiceLines" inputmode="numeric" type="text" class="block w-full border rounded-xl p-3 text-center font-black mt-1"></label>' +
-    '<label class="block text-xs font-bold text-slate-600">מספר החשבונית החדשה<input id="correctedInvoiceNumber" inputmode="numeric" type="text" class="block w-full border rounded-xl p-3 text-center font-black mt-1"></label>' +
-    '<label class="flex items-start gap-2 text-sm font-bold text-slate-700"><input id="correctedInvoiceVerified" type="checkbox" class="mt-1 shrink-0"> בדקתי שהחשבונית החדשה היא של אותו משלוח וכל הכמויות והמחירים תואמים.</label>' +
-    '<div id="correctedInvoiceError" role="alert" class="text-rose-700 text-xs font-black"></div>' +
-    '<div class="flex gap-2"><button data-invoice-cancel class="btn-tap flex-1 bg-slate-100 text-slate-700 rounded-xl py-3 font-black">ביטול</button><button data-invoice-save class="btn-tap flex-1 bg-emerald-600 text-white rounded-xl py-3 font-black">עדכן תעודה</button></div></div>';
-  ov.addEventListener('click', async e => {
-    if (e.target === ov || e.target.closest('[data-invoice-cancel]')) { if (!cloudWriteInFlight) ov.remove(); return; }
-    const btn = e.target.closest('[data-invoice-save]'); if (!btn || btn.disabled) return;
-    const error = $('correctedInvoiceError');
-    if (!$('correctedInvoiceVerified').checked) { error.textContent = 'יש לאשר שבדקת את החשבונית החדשה מול כל השורות.'; return; }
-    let update;
-    try { update = receiptInvoiceCorrectionPlan(expected, $('correctedInvoiceAmount').value, $('correctedInvoiceLines').value, $('correctedInvoiceNumber').value); }
-    catch (err) { error.textContent = err.message; return; }
-    btn.disabled = true; error.textContent = '';
-    try { await saveReceiptInvoiceCorrection(expected, update); ov.remove(); }
-    catch (err) { error.textContent = err.message || 'השמירה לא אושרה. נסה שוב.'; }
-    finally { btn.disabled = false; }
-  });
-  document.body.appendChild(ov);
+// תעודות שתוקנו בגרסה קודמת: משחזרים לקריאה בלבד את השורות שנמחקו
+// לפי בדיקת הכמויות והמחירים. אין הסקת תיקון מעצם קיומו של פער כספי.
+function savedPaperCorrectionPlan(rc) {
+  if (rc.status !== 'open' || rc.invoiceCorrection || !(Number(rc.unresolvedAmountGap) > 0) ||
+      Number(rc.unresolvedUnitsGap) || !rc.items?.length) return null;
+  const qc = rc.quantityCheck, prices = rc.priceAudit;
+  if (!qc?.byLine || qc.method !== 'manual' || qc.papers?.length !== 1 || !Array.isArray(qc.differences) || !qc.differences.length ||
+      !prices?.complete || !Array.isArray(prices.rows) || !Array.isArray(qc.papers[0]?.lines)) return null;
+  const paper = qc.papers[0], rows = paper.lines, before = [];
+  if (moneyDiffCents(paper.amount, rc.noteTotalInc) || prices.rows.length !== rows.length ||
+      [rows, prices.rows, qc.differences, rc.items].some(list => list.some(row => !row?.productId)) ||
+      !receiptDiscrepancyInfo(rc).amountGapOpen) return null;
+  const current = new Map(rc.items.map(l => [l.productId, l]));
+  const pricesById = new Map(prices.rows.map(p => [p.productId, p]));
+  const differences = new Map(qc.differences.map(d => [d.productId, d]));
+  for (const row of rows) {
+    const p = pricesById.get(row.productId), l = current.get(row.productId);
+    const qty = Number(row.got), noteQty = Number(row.paperQty);
+    if (row.got == null || !p || p.result !== 'match' || Number(p.quantity) !== noteQty ||
+        qty !== Number(l?.qty ?? 0) || qty > noteQty || (l && !(qty > 0))) return null;
+    if (qty !== noteQty) {
+      const d = differences.get(row.productId);
+      if (!d || Number(d.received) !== qty || Number(d.paperQty) !== noteQty) return null;
+      differences.delete(row.productId);
+    }
+    before.push({productId:row.productId, qty, noteQty, unitPrice:p.chargedUnitPrice, isDeposit:!!l?.isDeposit});
+  }
+  if (differences.size) return null;
+  const plan = receiptPaperCorrection(rc, before, rc.items);
+  if (!plan || moneyDiffCents(plan.amount, rc.totalExVat) || moneyDiffCents(plan.amount, rc.receivedExVat) ||
+      moneyDiffCents(plan.amount, receiptPayableBaseEx(rc)) ||
+      moneyDiffCents(rc.noteTotalInc - plan.amount, rc.unresolvedAmountGap)) return null;
+  return plan;
 }
-// בדיקת הגרסה של הרשומה בשרת לפני שינוי: אין דריסה של פעולה ממכשיר אחר,
-// ואין תור כתיבה ישן שעלול לסגור הפרש חדש מאוחר יותר.
+function autoCorrectedReceipt(rc) {
+  const plan = savedPaperCorrectionPlan(rc);
+  if (!plan) return rc;
+  return {...rc, ...receiptPaperCorrectionUpdate(rc, plan, rc.quantityCheck.confirmedAt ?? null, 'saved_paper_quantities')};
+}
 async function saveReceiptInvoiceCorrection(expected, update) {
   if (!db || !navigator.onLine || cloudWriteInFlight) throw Error('המתן לחיבור לענן ונסה שוב.');
   const id = expected.id;
@@ -20448,13 +20476,11 @@ async function saveReceiptInvoiceCorrection(expected, update) {
       if (receiptDiscrepancyInfo(next).open) throw Error('נשאר הפרש פתוח — התעודה לא עודכנה.');
       await tx.get(logRef);
       tx.set(ref, next);
-      tx.set(logRef, {timestamp: update.invoiceCorrection.at, type:'receiving', title:'עדכון חשבונית מתוקנת', details:'חשבונית חדשה: ₪' + fmtMoney(update.noteTotalInc), deviceName:actionDeviceLabel(), uid:(auth && auth.currentUser && auth.currentUser.uid) || '', appVersion:APP_VERSION_LABEL, meta:{receiptId:id, previousAmount:expected.noteTotalInc, newAmount:update.noteTotalInc, invoiceNumber:update.invoiceCorrection.number}});
+      tx.set(logRef, {timestamp: update.invoiceCorrection.at, type:'receiving', title:'עדכון חשבונית מתוקנת', details:'סכום לפי כמויות הנייר ₪' + fmtMoney(update.noteTotalInc), deviceName:actionDeviceLabel(), uid:(auth && auth.currentUser && auth.currentUser.uid) || '', appVersion:APP_VERSION_LABEL, meta:{receiptId:id, previousAmount:expected.noteTotalInc, newAmount:update.noteTotalInc, method:update.invoiceCorrection.method}});
       return next;
     });
     const rc = receipts.find(x => x.id === id);
     if (rc && handoffCanonical(strip(rc)) === handoffCanonical(strip(expected))) Object.assign(rc, saved);
-    if (currentView === 'receiptsHistory') renderReceiptsHistory();
-    showToast('החשבונית המתוקנת נשמרה — התעודה תקינה ✓', null, null, 3000);
     return saved;
   } finally { cloudWriteInFlight = false; }
 }
@@ -20463,6 +20489,7 @@ function openReceiptFix(id) {
   const rc = receipts.find(x => x.id === id); if (!rc) return;
   if (rc.offsetClosed && Number(rc.offsetSchemaVersion || 0) < 2) { showToast('משחזר קודם את הקיזוז הישן — נסה שוב בעוד רגע', null, null, 3000); migrateLegacyReceiptOffsets(); return; }
   receiptFix = receiptFixState(rc);
+  receiptFixSources.set(receiptFix, cloneSafe(rc));
   // מיון חד-פעמי בפתיחה: רק הפרשים שעדיין פתוחים עולים לראש; שורות שקוזזו נשארות כמידע נעול.
   const openIds = new Set(receiptFixOpenLines().map(x => x.productId));
   receiptFix.items.sort((a, b) => (openIds.has(a.productId) ? 0 : 1) - (openIds.has(b.productId) ? 0 : 1));
@@ -20572,12 +20599,13 @@ function receiptFixRowHtml(l) {
 function renderReceiptFix() {
   if (!receiptFix) { setView('receiptsHistory'); return; }
   const t = receiptFixTotals();
-  const di = receiptFixEffectiveInfo(), openLines = receiptFixOpenLines().length, open = di.open;
+  const plan = receiptFixPaperPlan();
+  const di = receiptFixEffectiveInfo(), openLines = receiptFixOpenLines().length, open = !plan && di.open;
   const gapTxt = openLines ? openLines + ' שורות עם הפרש' : (di.unresolvedUnitsGap ? 'פער של ' + Math.abs(di.unresolvedUnitsGap) + ' יחידות שטרם שויך' : 'פער סכום של ₪' + fmtMoney(Math.abs(di.unresolvedAmountGap || 0)) + ' שטרם שויך');
   app.innerHTML =
     '<div class="px-1 py-1 mb-2"><h2 class="font-black text-2xl text-slate-800">עריכת תעודה</h2><div class="text-xs text-slate-400 mt-0.5">עדכן כמה התקבל בפועל וכמה רשום בתעודת הנייר — ההפרש (חסר/עודף) יחושב אוטומטית</div></div>' +
     '<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm mb-3">' +
-      (receiptFix.noteTotalInc != null ? '<div class="flex justify-between text-sm font-bold text-slate-600"><span>סכום התעודה (ללא מע״מ)</span><span>₪' + fmtMoney(receiptFix.noteTotalInc) + '</span></div>' : '') +
+      (receiptFix.noteTotalInc != null ? '<div class="flex justify-between text-sm font-bold text-slate-600"><span>סכום התעודה (ללא מע״מ)</span><span id="rfPaper">₪' + fmtMoney(plan ? plan.amount : receiptFix.noteTotalInc) + '</span></div>' : '') +
       '<div class="flex justify-between text-sm font-bold text-slate-800 mt-1"><span>סה"כ שהתקבל (ללא מע"מ)</span><span id="rfInc">₪' + fmtMoney(t.ex) + '</span></div>' +
       '<div id="rfStatus" class="mt-1.5 pt-1.5 border-t border-slate-100 text-sm font-black ' + (open ? 'text-rose-600' : 'text-emerald-600') + '">' + (open ? '<i class="fa-solid fa-triangle-exclamation"></i> ' + gapTxt : '<i class="fa-solid fa-circle-check"></i> הכל תואם — אפשר לסגור') + '</div>' +
     '</div>' +
@@ -20595,8 +20623,10 @@ function renderReceiptFix() {
 function refreshReceiptFixHeader() {
   const t = receiptFixTotals();
   const inc = $('rfInc'); if (inc) inc.textContent = '₪' + fmtMoney(t.ex);
-  const di = receiptFixEffectiveInfo(), openLines = receiptFixOpenLines().length, open = di.open;
+  const plan = receiptFixPaperPlan();
+  const di = receiptFixEffectiveInfo(), openLines = receiptFixOpenLines().length, open = !plan && di.open;
   const gapTxt = openLines ? openLines + ' שורות עם הפרש' : (di.unresolvedUnitsGap ? 'פער של ' + Math.abs(di.unresolvedUnitsGap) + ' יחידות שטרם שויך' : 'פער סכום של ₪' + fmtMoney(Math.abs(di.unresolvedAmountGap || 0)) + ' שטרם שויך');
+  const paper = $('rfPaper'); if (paper) paper.textContent = '₪' + fmtMoney(plan ? plan.amount : receiptFix.noteTotalInc);
   const st = $('rfStatus');
   if (st) { st.className = 'mt-1.5 pt-1.5 border-t border-slate-100 text-sm font-black ' + (open ? 'text-rose-600' : 'text-emerald-600'); st.innerHTML = open ? '<i class="fa-solid fa-triangle-exclamation"></i> ' + gapTxt : '<i class="fa-solid fa-circle-check"></i> הכל תואם — אפשר לסגור'; }
 }
@@ -20687,14 +20717,25 @@ function receiptFixUpdateData() {
   const receiptVatRate = vatRateForDoc(originalReceipt);
   const updateData = { items, count: items.length, vatPct: r2(receiptVatRate * 100), totalExVat: payableEx, totalIncVat: r2(payableEx * (1 + receiptVatRate)), receivedExVat: calculatedEx, grossExVat: grossEx, calculatedExVat: calculatedEx, roundingAdjustment, aiAudit, monthEndRebates: monthEndSnapshotForLines(items, storedReceiptDate(originalReceipt), originalReceipt), unresolvedAmountGap: r2(Number(di.unresolvedAmountGap) || 0), unresolvedUnitsGap: Number(di.unresolvedUnitsGap) || 0, status: open ? 'open' : 'ok' };
   updateData.monthEndPromoSnapshots = receiptMonthEndSnapshots({ ...(originalReceipt || {}), ...updateData }); // v140
+  const plan = receiptFixPaperPlan();
+  if (plan) {
+    const expected = receiptFixSources.get(receiptFix);
+    Object.assign(updateData, receiptPaperCorrectionUpdate(expected, plan, Date.now(), 'paper_quantity_edit'));
+    return { id, updateData, open:false, expected };
+  }
   return { id, updateData, open };
 }
 async function saveReceiptFix() {
   if (!receiptFix) return;
-  const { id, updateData, open } = receiptFixUpdateData();
-  const opId = makeOperationId('receipt_fix');
-  const saved = await runCloudTask('save receipt fix', { op: 'update', path: dataPath('receipts', id), data: updateData, operationId: opId });
-  if (!saved) return;
+  const { id, updateData, open, expected } = receiptFixUpdateData();
+  if (expected) {
+    try { await saveReceiptInvoiceCorrection(expected, updateData); }
+    catch (e) { showToast(e.message || 'התיקון לא נשמר. נסה שוב.', null, null, 4500); return; }
+  } else {
+    const opId = makeOperationId('receipt_fix');
+    const saved = await runCloudTask('save receipt fix', { op: 'update', path: dataPath('receipts', id), data: updateData, operationId: opId });
+    if (!saved) return;
+  }
   receiptFix = null;
   setView('receiptsHistory');
   const offRc = receipts.find(x => x.id === id);
@@ -22262,7 +22303,7 @@ function renderReceiptsHistory() {
         '<div class="flex items-center justify-end mt-2 text-xs text-slate-500 font-bold px-1"><span>שווי שנסרק: ₪' + fmtMoney(rc.receivedExVat != null ? rc.receivedExVat : (rc.calculatedExVat != null ? rc.calculatedExVat : rc.totalExVat)) + ' · לתשלום: ₪' + fmtMoney(payableEx) + '</span></div>' +
         (rc.noteTotalInc != null ? '<div class="text-[11px] text-slate-500 font-bold mt-1 px-1"><i class="fa-solid fa-file-invoice"></i> ' + (rc.noteParts && rc.noteParts.length > 1 ? rc.noteParts.length + ' תעודות ספק: ' + rc.noteParts.map(x => '₪' + fmtMoney(normNote(x).amount)).join(' + ') + ' = ₪' + fmtMoney(rc.noteTotalInc) : 'תעודת ספק: ₪' + fmtMoney(rc.noteTotalInc)) + '</div>' : '') +
         savedPaperPromoHtml +
-        (rc.invoiceCorrection ? '<div class="mt-2 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-xs font-bold text-emerald-800"><i class="fa-solid fa-file-circle-check"></i> התקבלה תעודה מתוקנת · אושרה ידנית<br>מקורית: ₪' + fmtMoney(rc.invoiceCorrection.original.noteTotalInc) + ' · חדשה: ₪' + fmtMoney(rc.invoiceCorrection.amount) + '</div>' : '') +
+        (rc.invoiceCorrection ? '<div class="mt-2 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-xs font-bold text-emerald-800"><i class="fa-solid fa-file-circle-check"></i> ' + (rc.invoiceCorrection.method ? 'התעודה עודכנה לפי הכמויות שתוקנו' : 'התקבלה תעודה מתוקנת · אושרה ידנית') + '<br>מקורית: ₪' + fmtMoney(rc.invoiceCorrection.original.noteTotalInc) + ' · חדשה: ₪' + fmtMoney(rc.invoiceCorrection.amount) + '</div>' : '') +
         (di.awaitingDoc ? '<div class="mt-2 bg-amber-50 border-2 border-amber-300 rounded-xl p-3">' +
           '<div class="font-black text-amber-900 text-sm mb-1"><i class="fa-solid fa-file-circle-xmark"></i> נקלטה בלי תעודה</div>' +
           '<div class="text-[11px] font-bold text-amber-800 leading-relaxed mb-2">הסכום לפי מה שנספר ולפי המחירון. כשהתעודה תגיע — הזן אותה כאן.</div>' +
@@ -22339,7 +22380,6 @@ function renderReceiptsHistory() {
               '<button data-role="rc-offset" data-id="' + rc.id + '" data-other="' + m.other.id + '" data-product="' + m.productId + '" data-other-product="' + (m.otherProductId || m.productId) + '" class="btn-tap w-full bg-indigo-600 text-white rounded-xl py-2 font-black text-sm"><i class="fa-solid fa-check"></i> אשר קיזוז</button>' +
             '</div>'; })()) +
         (legacyRecovering ? '<button disabled class="mt-2 w-full font-black py-2.5 rounded-xl text-sm bg-slate-100 text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> ממתין לשחזור הקיזוז</button>' : '<button data-role="rc-fix-open" data-id="' + rc.id + '" class="btn-tap mt-2 w-full font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 ' + (fixOpen ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700') + '"><i class="fa-solid ' + (fixOpen ? 'fa-wrench' : 'fa-pen') + '"></i> ' + (fixOpen ? 'תקן הפרשים' : 'ערוך תעודה') + '</button>') +
-        (fixOpen && receiptCanReplaceInvoice(rc) ? '<button data-role="rc-replace-invoice" data-id="' + htmlEscape(rc.id) + '" class="btn-tap mt-2 w-full border-2 border-blue-300 text-blue-700 bg-white rounded-xl py-2.5 font-black text-sm"><i class="fa-solid fa-file-invoice"></i> התקבלה תעודה מתוקנת</button>' : '') +
         '<button data-role="del-receipt" data-id="' + rc.id + '" class="btn-tap mt-2 w-full bg-red-50 text-red-600 font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2"><i class="fa-solid fa-trash-can"></i> מחק תעודה</button>' +
       '</div>' +
     '</details>';
@@ -26013,7 +26053,7 @@ async function anLoadData() {
       getDocs(query(rcRef, where('timestamp', '>=', fromTs), where('timestamp', '<=', toTs), orderBy('timestamp', 'desc'), limit(1200))),
       getDocs(query(retRef, where('timestamp', '>=', fromTs), where('timestamp', '<=', toTs), orderBy('timestamp', 'desc'), limit(400)))
     ]);
-    rcs = snaps[0].docs.map(d => ({ id: d.id, ...d.data() }));
+    rcs = snaps[0].docs.map(d => autoCorrectedReceipt({ id: d.id, ...d.data() }));
     rets = snaps[1].docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (e) {
     console.warn('analysis range fetch failed', e);
@@ -27402,7 +27442,6 @@ app.addEventListener('click', (e) => {
   else if (role === 'rc-attach-doc') { reopenReceiptForDoc(id); }
   else if (role === 'rc-attach-cancel') { cancelReceiptAttach(); }
   else if (role === 'rc-fix-open') openReceiptFix(id);
-  else if (role === 'rc-replace-invoice') openReceiptInvoiceCorrection(id);
   else if (role === 'rc-offset-choose') openManualOffsetPicker(id, t.dataset.product, t.dataset.dir);
   else if (role === 'rc-offset-cancel') { const groupId = t.dataset.group; showConfirm('ביטול קיזוז', 'לבטל את הקיזוז? החוסר יחזור להיות מופחת מהתשלום והעודף יישאר הערה בלבד — והזוג הזה לא יקוזז שוב לבד.', 'בטל קיזוז', () => cancelReceiptOffset(id, groupId)); }
   else if (role === 'rc-offset') { const otherId = t.dataset.other, productId = t.dataset.product, otherProductId = t.dataset.otherProduct || productId; const rc = receipts.find(x => x.id === id); const other = receipts.find(x => x.id === otherId); const m = rc ? findOffsetMatch(rc, otherId, productId, otherProductId) : null; if (m && other) showConfirm('אישור קיזוז לפריט', (m.byPrice ? m.qty + ' × ' + m.name + ' מתקזזים מול ' + m.qty + ' × ' + m.otherName + ' (אותו מחיר ₪' + fmtMoney(m.price) + ') בתעודת ' : m.qty + ' × ' + m.name + ' מתקזזים מול תעודת ') + new Date(other.timestamp).toLocaleDateString('he-IL') + '. הקיזוז יחול רק על הפריט הזה; כל חוסר או עודף אחר יישאר פתוח לטיפול.', 'אשר קיזוז לפריט', () => applyOffset(id, otherId, productId, otherProductId)); }
