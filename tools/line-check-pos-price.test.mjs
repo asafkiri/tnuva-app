@@ -203,7 +203,7 @@ test('5. שורה מקופלת בלי מחיר קופה — השדה גם בה; 
 
 test('6. הגרסה (177: מוצר לא מזוהה), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '180'/);
+  assert.match(html, /const APP_VERSION = '181'/);
   assert.match(html, /APP_VERSION_LABEL = 'v' \+ APP_VERSION;/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /גרסה 180/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /גרסה 181/);
 });
