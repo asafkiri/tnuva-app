@@ -302,6 +302,6 @@ test('an ordinary delivery note in receiving gets no such offer', async () => {
 
 test('the version (176: returns open on weekly), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '182'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 182 — /);
+  assert.match(html, /const APP_VERSION = '183'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 183 — /);
 });

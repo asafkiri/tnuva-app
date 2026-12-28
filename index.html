@@ -832,7 +832,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '182'; // בחירת מוצר קיים ישירות משורת התעודה
+const APP_VERSION = '183'; // הפרשים קטנים בהחזרות אינם מצטברים להתראה
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -4280,14 +4280,17 @@ function returnsDiscrepancyInfo(r) {
   return { open: r.creditStatus === 'open', shortItems, overItems, shortVal: r2(shortVal), overVal: r2(overVal) };
 }
 function returnsBalance() {
-  let bal = 0, n = 0;
+  let bal = 0, alertBal = 0, n = 0;
   returns.forEach(r => {
     if (r.credited && r.creditNoteTotal != null) {
-      bal += (Number(r.totalExVat) || 0) - (Number(r.creditNoteTotal) || 0);
+      const gap = (Number(r.totalExVat) || 0) - (Number(r.creditNoteTotal) || 0);
+      bal += gap;
+      // הסבילות באימות זיכוי היא שקל לתעודה. מסננים לפני הסיכום ורק לצורך ההתראה.
+      if (Math.abs(r2(gap)) > 1) alertBal += gap;
       n++;
     }
   });
-  return { bal: r2(bal), n };
+  return { bal: r2(bal), alertBal: r2(alertBal), n };
 }
 // ===== תעודות זיכוי מרובות (השלמת זיכוי) =====
 function rvParts(r) {
@@ -22167,10 +22170,11 @@ async function cancelReceiptOffset(receiptId, groupId) {
 }
 // v122: באנר מאזן הזיכויים מול הספק — עבר לכאן מהיסטוריית החזרות שאוחדה לתוך מסך התעודות
 function returnsBalanceBannerHtml() {
-  const balInfo = returnsBalance();
-  if (balInfo.n === 0) return '';
-  if (balInfo.bal > 0.5) return '<div class="bg-rose-600 text-white rounded-2xl p-4 mb-3 shadow-md"><div class="font-black text-lg flex items-center gap-2"><i class="fa-solid fa-scale-unbalanced"></i> הספק חייב לך ₪' + fmtMoney(balInfo.bal) + ' על חזרות</div><div class="text-xs text-white/90 mt-1">סך הכל מכל החזרות</div></div>';
-  if (balInfo.bal < -0.5) return '<div class="bg-blue-600 text-white rounded-2xl p-4 mb-3 shadow-md"><div class="font-black text-lg flex items-center gap-2"><i class="fa-solid fa-scale-unbalanced-flip"></i> הספק זיכה ₪' + fmtMoney(-balInfo.bal) + ' יותר מדי על חזרות</div><div class="text-xs text-white/90 mt-1">יתקזז מול הפער הבא</div></div>';
+  const { bal, alertBal, n } = returnsBalance();
+  if (!n) return '';
+  if (alertBal > 1) return '<div class="bg-rose-600 text-white rounded-2xl p-4 mb-3 shadow-md"><div class="font-black text-lg flex items-center gap-2"><i class="fa-solid fa-scale-unbalanced"></i> הספק חייב לך ₪' + fmtMoney(alertBal) + ' על חזרות</div><div class="text-xs text-white/90 mt-1">רק הפרשים של יותר משקל לתעודה</div></div>';
+  if (alertBal < -1) return '<div class="bg-blue-600 text-white rounded-2xl p-4 mb-3 shadow-md"><div class="font-black text-lg flex items-center gap-2"><i class="fa-solid fa-scale-unbalanced-flip"></i> הספק זיכה ₪' + fmtMoney(-alertBal) + ' יותר מדי על חזרות</div><div class="text-xs text-white/90 mt-1">רק הפרשים של יותר משקל לתעודה</div></div>';
+  if (alertBal !== 0 || bal !== 0) return '';
   return '<div class="bg-emerald-500 text-white rounded-2xl p-4 mb-3 shadow-md"><div class="font-black text-lg flex items-center gap-2"><i class="fa-solid fa-scale-balanced"></i> זיכויי החזרות מאוזנים ✓</div></div>';
 }
 // v151: כרטיס הקליטה — השורות של כל תעודה בנפרד, עם הפרדה, כשבקליטה יותר מתעודה אחת. מהקריאה ששמורה בקליטה
