@@ -49,6 +49,12 @@ function credit(over) {
     warnings: ['סימן המסמך אינו נראה במפורש'] }, over || {});
 }
 const THREE = () => [goods([['milk', 96], ['oat', 4], ['cream', 10], ['top', 6]]), goods([['cheese', 12], ['milk', 10]]), credit()];
+function signedCredit(docType = 'credit') {
+  const rows = [crate(1, '59259', 'ארגז תנובה א', 9, 15.1), crate(2, '59549', 'ארגז תנובה ב', 3, 22), crate(3, '59631', 'ארגז תנובה ג', 6, 13.5)];
+  return credit({ docType, rows: rows.map(row => ({ ...row, lineTotalExVat: -row.lineTotalExVat })),
+    itemsSectionTotalExVat: -282.90, subtotalExVat: -282.90, vatAmount: -50.92, totalInclVat: -333.80, roundingDiff: .02 });
+}
+const photos = c => json(c, 'aiScanDocuments.map(d => d.pages.map(p => p.dataUrl))');
 
 const json = (c, expression) => JSON.parse(c.run('JSON.stringify(' + expression + ')'));
 const text = html => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -193,17 +199,133 @@ test('a receiving kept on the phone from before 170, with the paper already save
   assert.equal(json(c, 'receiptPriceAudit().complete'), true);
 });
 
-test('a credit note whose read does not close cannot be saved from here — it still gets one button that takes it out', async () => {
+test('confirming a negative-line credit saves it once and keeps only the shipment, with or without a credit title', async () => {
+  for (const type of ['credit', 'invoice']) {
+    const c = await receiving([THREE()[0], signedCredit(type)]);
+    const [shipment] = photos(c), requests = c.requests.length;
+    c.run('creditAskSync()');
+    assert.equal(c.node('creditAskModal').dataset.doc, '1');
+    assert.match(c.node('creditAskSum').textContent, /282\.90/);
+    assert.deepEqual(json(c, 'aiScanResponse.scan.documents[1].__tnuvaPaper.rows.map(row => row.lineTotalExVat)'), [-135.90, -66, -81]);
+    assert.deepEqual(json(c, 'retPaperReceivingCandidates()[0].st.lines.map(line => line.paperTotal)'), [135.90, 66, 81]);
+    await Promise.all([c.run('creditAskYes()'), c.run('creditAskYes()')]);
+    const writes = returnsWrites(c);
+    assert.equal(writes.length, 1);
+    const { data } = writes[0];
+    assert.equal(data.credited, true);
+    assert.equal(data.creditStatus, 'ok');
+    assert.equal(data.creditNoteTotal, 282.90);
+    assert.equal(data.totalExVat, 282.90);
+    assert.deepEqual(data.items.map(i => [i.paperCode, i.qty, i.unitPrice, i.lineTotal]),
+      [['59259', 9, 15.1, 135.9], ['59549', 3, 22, 66], ['59631', 6, 13.5, 81]]);
+    assert.deepEqual(photos(c), [shipment]);
+    assert.equal(c.run('receiptPaperScanState'), 'ok');
+    assert.equal(c.requests.length, requests);
+  }
+});
+
+test('mixed signs, missing values and real discrepancies still block a credit and retain both pictures after yes', async () => {
+  for (const mutate of [
+    p => { p.rows[0].lineTotalExVat = 135.90; },
+    p => { p.rows[0].lineTotalExVat = null; },
+    p => { p.rows[0].quantity++; },
+    p => { p.rows[0].unitPriceExVat++; },
+    p => { p.subtotalExVat = -282.91; },
+    p => { p.itemsSectionTotalExVat = -282.91; }
+  ]) {
+    const paper = signedCredit();
+    mutate(paper);
+    const c = await receiving([THREE()[0], paper]);
+    const before = photos(c);
+    c.run('creditAskSync()');
+    assert.equal(c.node('creditAskModal').dataset.doc, '1');
+    assert.equal(c.run('retPaperReceivingCandidates().length'), 0);
+    await c.run('creditAskYes()');
+    assert.deepEqual(photos(c), before);
+    assert.equal(returnsWrites(c).length, 0);
+    assert.equal(c.node('creditAskModal').classList.contains('hidden'), false);
+    assert.equal(c.node('creditAskRepair').classList.contains('hidden'), false);
+    c.events.get('creditAskRepair:click')();
+    assert.equal(c.run('receiptPhotoCaptureOpen'), true);
+    assert.deepEqual(photos(c), before);
+  }
+});
+
+test('repairing the second photo reads just that credit and keeps the scanned invoice', async () => {
+  const papers = [THREE()[0], signedCredit()];
+  papers[1].rows[0].quantity = 8;
+  const c = await receiving(papers);
+  const [shipment] = photos(c);
+  c.run('creditAskSync()');
+  await c.run('creditAskYes()');
+  c.events.get('creditAskRepair:click')();
+  assert.match(c.node('app').innerHTML, /data-role="rc-credit-retry" data-doc="1"/);
+  c.click('rc-photo-remove-doc', undefined, { doc: '1' });
+  assert.equal(c.context.testConfirms.length, 1);
+  assert.equal(photos(c).length, 2);
+  const before = c.requests.filter(r => r.url.endsWith('/scan')).length;
+  papers[1] = signedCredit();
+  await c.click('rc-credit-retry', undefined, { doc: '1' });
+  c.run('creditAskSync()');
+  assert.equal(c.requests.filter(r => r.url.endsWith('/scan')).length, before + 1);
+  assert.match(c.node('creditAskSum').textContent, /282\.90/);
+  await c.run('creditAskYes()');
+  assert.equal(returnsWrites(c).length, 1);
+  assert.deepEqual(photos(c), [shipment]);
+});
+
+test('a failed cloud save keeps the credit until the same write succeeds on retry', async () => {
+  const c = await receiving([THREE()[0], signedCredit()]);
+  const before = photos(c);
+  c.run('creditAskSync(); const successfulWrite = runCloudTask; runCloudTask = async () => false;');
+  await c.run('creditAskYes()');
+  assert.deepEqual(photos(c), before);
+  assert.equal(c.run('currentView'), 'returnsPaper');
+  assert.equal(returnsWrites(c).length, 0);
+  const task = json(c, 'retPaper.saveTask');
+  c.run('retPaperCancel(); creditAskSync()');
+  await c.run('creditAskYes()');
+  assert.equal(c.run('currentView'), 'returnsPaper');
+  assert.deepEqual(json(c, 'retPaper.saveTask'), task);
+  await c.run('runCloudTask = successfulWrite; retPaperSave()');
+  assert.deepEqual(returnsWrites(c), [task]);
+  assert.deepEqual(photos(c), [before[0]]);
+  assert.equal(c.run('receiptPaperScanState'), 'ok');
+});
+
+test('a reconnect only releases the credit after the matching queued operation is confirmed', async () => {
+  const c = await receiving([THREE()[0], signedCredit()]);
+  c.run('creditAskSync(); runCloudTask = async () => false');
+  await c.run('creditAskYes()');
+  const task = json(c, 'retPaper.saveTask');
+  assert.ok(task.operationId);
+  c.run("finishQueuedReceivingCredit({ ...retPaper.saveTask, operationId: 'different' })");
+  assert.equal(photos(c).length, 2);
+  assert.deepEqual(json(c, 'retPaper.saveTask'), task);
+  c.run('finishQueuedReceivingCredit(retPaper.saveTask)');
+  assert.equal(photos(c).length, 1);
+  assert.equal(c.run('retPaper'), null);
+  assert.equal(c.run('currentView'), 'receiving');
+  assert.equal(c.run('returns.length'), 1);
+  assert.equal(c.run('returns[0].id'), task.operationId);
+  assert.equal(c.run('retPaperPending()'), false);
+});
+
+test('a failed credit in the fallback UI offers repair and ignores stale removal actions', async () => {
   const c = await receiving([THREE()[0], THREE()[1], credit({ subtotalExVat: -338, itemsSectionTotalExVat: -338, vatAmount: -60.84, totalInclVat: -398.84 })]);
   assert.equal(json(c, 'retPaperReceivingCandidates().length'), 0);
   const card = problems(c);
   assert.ok(card.includes('data-credit-unsaved="2"'));
-  assert.match(text(card), /תעודה 3 היא חשבונית זיכוי, והקריאה שלה לא נסגרה מספיק כדי לשמור ממנה כאן תעודת חזרות\. צלם אותה במסך החזרות/);
+  assert.ok(card.includes('data-role="rc-credit-repair" data-doc="2"'));
+  assert.ok(!card.includes('rc-credit-drop'));
   assert.ok(!card.includes('rc-anchor-entry'));
-  assert.match(help(c), /תעודה 3 היא חשבונית זיכוי — היא לא נקלטת כסחורה, ובגללה הבדיקה כאן לא רצה\. הוצא אותה מהקליטה \(הכפתור הירוק למעלה\)/);
+  assert.doesNotMatch(help(c), /הוצא אותה מהקליטה/);
+  const before = photos(c);
   c.click('rc-credit-drop', undefined, { doc: '2' });
-  assert.equal(json(c, 'aiScanDocuments.length'), 2);
-  assert.equal(c.run('receiptPaperScanState'), 'ok');
+  assert.deepEqual(photos(c), before);
+  c.click('rc-credit-repair', undefined, { doc: '2' });
+  assert.equal(c.run('receiptPhotoCaptureOpen'), true);
+  assert.deepEqual(photos(c), before);
   assert.equal(returnsWrites(c).length, 0);
 });
 
@@ -215,7 +337,10 @@ test('the same return already recorded with the same amount: take it out without
   assert.ok(card.includes('data-role="rc-credit-to-returns" data-doc="2"'), 'אפשר עדיין לשמור, אם זו החזרה אחרת');
   assert.match(text(card), /ייתכן שהיא כבר נרשמה/);
   assert.match(text(card), /זו אותה החזרה — הוצא את תעודה 3 מהקליטה בלי לשמור/);
+  assert.ok(card.includes('data-existing="sent-1"'));
   c.click('rc-credit-drop', undefined, { doc: '2' });
+  assert.equal(json(c, 'aiScanDocuments.length'), 3);
+  c.click('rc-credit-drop', undefined, { doc: '2', existing: 'sent-1' });
   assert.equal(json(c, 'aiScanDocuments.length'), 2);
   assert.equal(returnsWrites(c).length, 0);
   assert.equal(json(c, "returns.find(r => r.id === 'sent-1').credited"), false, 'התעודה שנשלחה לא נגעה');
@@ -270,6 +395,6 @@ test('what counts as a credit note: the title, or a minus on "סהכ חייב מ
 
 test('the version (176: returns open on weekly), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '184'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 184 — /);
+  assert.match(html, /const APP_VERSION = '185'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 185 — /);
 });

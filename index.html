@@ -197,12 +197,14 @@
     </div>
 
     <!-- גרסה 178: תעודה שנקראה כזיכוי בקליטה — שאלה אחת: כן / לא -->
-    <div id="creditAskModal" class="hidden fixed inset-0 bg-black/50 z-[45] items-center justify-center p-6">
-      <div class="bg-white rounded-2xl p-5 w-full max-w-sm shadow-2xl text-center">
+    <div id="creditAskModal" aria-labelledby="creditAskTitle" aria-describedby="creditAskSum creditAskError" class="hidden fixed inset-0 bg-black/50 z-[45] items-center justify-center p-6">
+      <div class="bg-white rounded-2xl p-5 w-full max-w-sm max-h-full overflow-y-auto shadow-2xl text-center">
         <img id="creditAskImg" alt="" class="hidden w-full max-h-48 object-contain rounded-xl bg-slate-100 mb-3">
         <div id="creditAskTitle" class="font-black text-xl text-slate-800"></div>
         <div id="creditAskSum" class="text-sm text-slate-500 font-bold mt-1"></div>
-        <div class="flex gap-2 mt-4">
+        <div id="creditAskError" role="alert" class="hidden mt-3 rounded-xl border border-red-200 bg-red-50 text-red-800 p-3 text-sm font-bold"></div>
+        <button type="button" id="creditAskRepair" class="hidden btn-tap w-full mt-4 min-h-[48px] py-3 rounded-xl font-black text-lg bg-blue-600 text-white">בדוק את צילום הזיכוי</button>
+        <div id="creditAskChoices" class="flex gap-2 mt-4">
           <button id="creditAskNo" class="btn-tap flex-1 min-h-[48px] py-3 rounded-xl font-black text-lg bg-slate-100 text-slate-700">לא</button>
           <button id="creditAskYes" class="btn-tap flex-1 min-h-[48px] py-3 rounded-xl font-black text-lg bg-emerald-600 text-white">כן</button>
         </div>
@@ -848,7 +850,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '184'; // שינוי תאריך בהיסטוריית התעודות
+const APP_VERSION = '185'; // שורות זיכוי במינוס ושמירת ההחזרה לפני הוצאתה מהקליטה
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -1291,6 +1293,11 @@ function tnuvaPaperCheck(input, pageCount) {
   const cents = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Math.round(Number(value) * 100);
   const rows = doc && Array.isArray(doc.rows) ? doc.rows : [];
   const subtotal = cents(doc && doc.subtotalExVat);
+  // בזיכוי נפרד תנובה עשויה להדפיס מינוס גם בכל סכומי השורות. משווים לפי גודל
+  // הסכום רק כשהסימן אחיד, בלי לשנות את הנייר, הכמויות או מחירי היחידה.
+  const negativeCreditRows = tnuvaPaperIsCredit(doc) &&
+    rows.some(row => row && cents(row.lineTotalExVat) < 0) &&
+    rows.every(row => row && row.section === 'items' && row.lineTotalExVat != null && Number(row.lineTotalExVat) <= 0);
   const printedLines = doc && doc.itemsPrintedLines;
   const missingSummary = subtotal == null || !Number.isInteger(printedLines) || printedLines <= 0;
   if (subtotal == null) problems.push('לא נקרא סהכ חייב מעמ — יש להשלים צילום של הסיכום');
@@ -1299,7 +1306,8 @@ function tnuvaPaperCheck(input, pageCount) {
   if (!rows.length) problems.push('לא נקראו שורות מוצרים');
   let itemsCents = 0, returnsCents = 0, itemLines = 0, returnLines = 0, units = 0;
   rows.forEach((row, index) => {
-    const amount = cents(row && row.lineTotalExVat);
+    const printed = cents(row && row.lineTotalExVat);
+    const amount = negativeCreditRows && printed != null ? Math.abs(printed) : printed;
     const qty = row && row.quantity;
     if (!row || !['items', 'returns'].includes(row.section)) problems.push('שורה ' + (index + 1) + ': המקטע אינו ברור');
     if (!row || !Number.isInteger(row.sourcePage) || row.sourcePage < 1 || row.sourcePage > pageCount) problems.push('שורה ' + (index + 1) + ': העמוד אינו תקין');
@@ -1398,6 +1406,7 @@ function tnuvaPhotoGateHtml() {
   tnuvaSeedPhotoDocuments();
   const cards = aiScanDocuments.map((doc, i) => {
     const cached = tnuvaCachedDoc(doc);
+    const repairing = !cached && tnuvaScanDocIsCredit(doc.scanResult?.doc);
     const pages = doc.pages.map((p, j) => '<div class="relative w-24 shrink-0">' +
       '<button data-role="ai-review-page" data-doc="' + i + '" data-page="' + j + '" class="w-24 h-28 border-2 rounded-xl overflow-hidden ' + (p.orientationConfirmed ? 'border-emerald-400' : 'border-amber-400') + '"><img src="' + p.dataUrl + '" class="w-full h-full object-contain" alt="עמוד ' + (j + 1) + '"></button>' +
       '<button data-role="ai-remove-page" data-doc="' + i + '" data-page="' + j + '" class="absolute top-1 left-1 bg-rose-600 text-white rounded-full w-7 h-7" aria-label="מחק עמוד">×</button>' +
@@ -1406,8 +1415,12 @@ function tnuvaPhotoGateHtml() {
     return '<div class="' + (single ? 't-single' : 'border-2 border-slate-200 rounded-2xl p-3 mt-3') + '"><div class="flex justify-between gap-2 items-center">' +
       (single ? '' : '<b>תעודה ' + (i + 1) + '</b>') +
       (aiScanDocuments.length > 1 ? '<button data-role="rc-photo-remove-doc" data-doc="' + i + '" class="text-xs font-bold text-rose-600">הסר תעודה</button>' : '') + '</div>' +
+      (repairing ? '<div id="creditPhoto_' + i + '" class="text-sm font-bold text-red-700 mt-2">הזיכוי לא נשמר. ' +
+        (doc.pages.length ? 'בדוק שכל השורות והסיכום ברורים.' : 'צלם את הזיכוי או בחר את כל עמודיו מהגלריה.') + '</div>' : '') +
       (cached ? '<div class="text-sm font-bold text-emerald-700 mt-2">התעודה כבר נקראה ✓</div>' : '') +
       (pages ? '<div class="flex gap-2 overflow-x-auto py-3">' + pages + '</div>' : '') +
+      (repairing && doc.pages.length && tnuvaPhotoReady() && aiScanDocuments.every(d => d === doc || tnuvaCachedDoc(d))
+        ? '<button data-role="rc-credit-retry" data-doc="' + i + '" class="btn-tap w-full min-h-[44px] bg-blue-600 text-white font-black rounded-xl">קרא שוב את הזיכוי</button>' : '') +
       '<input id="aiDocCam_' + i + '" data-role="ai-file" data-doc="' + i + '" type="file" accept="image/*" capture="environment" class="hidden">' +
       '<input id="aiDocFile_' + i + '" data-role="ai-file" data-doc="' + i + '" type="file" accept="image/*" multiple class="hidden">' +
       '<button data-role="ai-add-photo" data-doc="' + i + '" class="btn-tap w-full mt-2 py-3 bg-blue-50 text-blue-700 rounded-xl font-black"><i class="fa-solid fa-camera"></i> ' + (cached && !doc.pages.length ? 'צלם שוב את כל העמודים' : doc.pages.length ? 'הוסף עמוד' : 'צלם את התעודה') + '</button>' +
@@ -2095,6 +2108,9 @@ function restoreDraftScan(saved) {
     if (tnuvaPaperCheck(paper, input.restoredPageCount).ok) input.cachedResult = result;
   });
   receiptRebuildScanResponse();
+  if (receiptPhotoCaptureOpen) restored.forEach((input, index) => {
+    if (tnuvaScanDocIsCredit(input.scanResult?.doc) && retPaperReceivingState(index) === 'repair') input.cachedResult = null;
+  });
   return docs.length > 0;
 }
 function restoreReceiptDraft(incoming) {
@@ -4623,11 +4639,7 @@ function retPaperSavedFrom(st) {
   const key = st ? retPaperKey(st) : '';
   return key ? ((returns || []).find(r => r && r.fromPaper && r.fromPaper.key === key) || null) : null;
 }
-// גרסה 170: מה עושים עם כל חשבונית זיכוי שבקליטה — בכרטיס אחד, עם פעולה אחת. עד 169 הכפתור "שמור כתעודת חזרות" נשאר גם אחרי
-// השמירה, והקליטה נשארה תקועה על הזיכוי ("הקליטה עצמה לא משתנה — אחר כך הסר ממנה את חשבונית הזיכוי", בלי לומר איך). ב-8.12 בעל
-// העסק לחץ, "וחשבתי שזהו זה יפתור את הבעיה … אבל הוא לא שחרר את זה והלחצן נשאר". עכשיו: השמירה עצמה מוציאה את הזיכוי מהקליטה
-// (retPaperSave → retPaperLeaveReceiving); נייר שכבר נשמר — "כבר נשמרה ✓" ו"הוצא … מהקליטה"; וזיכוי שאי אפשר לשמור מכאן (הקריאה
-// לא עוברת את הבדיקות של תעודת חזרות) — "הוצא … מהקליטה", ואת הנייר מצלמים במסך החזרות.
+// גם הכרטיס החלופי מאפשר להוציא זיכוי רק אחרי שמירה או בחירה מפורשת בהחזרה קיימת.
 function retPaperFromReceivingHtml() {
   const docs = (typeof aiScanResponse !== 'undefined' && aiScanResponse && aiScanResponse.scan && Array.isArray(aiScanResponse.scan.documents)) ? aiScanResponse.scan.documents : [];
   const credits = docs.filter(doc => doc && Number.isInteger(Number(doc.noteIndex)) && tnuvaScanDocIsCredit(doc))
@@ -4638,7 +4650,8 @@ function retPaperFromReceivingHtml() {
   const n = (aiScanDocuments || []).length, many = n > 1;
   const rest = n - 1 === 1 ? 'התעודה השנייה' : (n - 1) + ' התעודות האחרות';
   const after = many ? 'היא יוצאת מהקליטה, והקליטה ממשיכה עם ' + rest + '.' : 'היא יוצאת מהקליטה, ומסך הצילום נפתח לתעודת המשלוח.';
-  const button = (role, index, icon, label, tone) => '<button data-role="' + role + '" data-doc="' + index + '" class="btn-tap w-full min-h-[44px] rounded-xl py-2.5 mt-2 font-black text-sm flex items-center justify-center gap-2 ' +
+  const button = (role, index, icon, label, tone, existing) => '<button data-role="' + role + '" data-doc="' + index + '"' +
+    (existing ? ' data-existing="' + htmlEscape(existing) + '"' : '') + ' class="btn-tap w-full min-h-[44px] rounded-xl py-2.5 mt-2 font-black text-sm flex items-center justify-center gap-2 ' +
     (tone || 'bg-emerald-600 text-white') + '"><i class="fa-solid ' + icon + '"></i> ' + label + '</button>';
   const leave = index => many ? 'הוצא את תעודה ' + (index + 1) + ' מהקליטה' : 'הוצא אותה מהקליטה וצלם את תעודת המשלוח';
   return credits.map(doc => {
@@ -4658,19 +4671,15 @@ function retPaperFromReceivingHtml() {
       return button('rc-credit-to-returns', index, 'fa-file-invoice', 'שמור ' + (many ? 'את תעודה ' + (index + 1) + ' ' : '') + 'כתעודת חזרות · ₪' + fmtMoney(hit.st.paperTotal)) +
         '<div class="text-[11px] font-bold text-slate-500 mt-1">מאותה קריאה, בלי לצלם שוב. אחרי השמירה ' + after + '</div>' +
         (dup ? '<div class="text-[11px] font-bold text-rose-700 mt-2"><i class="fa-solid fa-copy"></i> ייתכן שהיא כבר נרשמה: ' + htmlEscape(retPaperDuplicateText(dup)) + '</div>' +
-          button('rc-credit-drop', index, 'fa-right-from-bracket', 'זו אותה החזרה — ' + (many ? 'הוצא את תעודה ' + (index + 1) + ' מהקליטה' : 'הוצא אותה מהקליטה') + ' בלי לשמור', 'bg-white border border-emerald-300 text-emerald-800') : '');
+          button('rc-credit-drop', index, 'fa-right-from-bracket', 'זו אותה החזרה — ' + (many ? 'הוצא את תעודה ' + (index + 1) + ' מהקליטה' : 'הוצא אותה מהקליטה') + ' בלי לשמור', 'bg-white border border-emerald-300 text-emerald-800', dup.id) : '');
     }
     return '<div data-credit-unsaved="' + index + '" class="rounded-xl bg-white border border-amber-300 p-2.5 mt-2 text-xs font-bold text-slate-700">' +
-      which + ' היא חשבונית זיכוי, והקריאה שלה לא נסגרה מספיק כדי לשמור ממנה כאן תעודת חזרות. צלם אותה במסך החזרות ("צלם תעודת חזרות מהנהג") או הקלד אותה שם, והוצא אותה מהקליטה:' +
-      button('rc-credit-drop', index, 'fa-right-from-bracket', leave(index)) + '</div>';
+      which + ' היא חשבונית זיכוי. הזיכוי לא נשמר כי לא הצלחנו לאמת את הנתונים בצילום.' +
+      button('rc-credit-repair', index, 'fa-camera', 'בדוק את צילום הזיכוי', 'bg-blue-600 text-white') + '</div>';
   }).join('');
 }
-// גרסה 178: תעודה שנקראה כזיכוי בקליטה — במקום הכרטיס ומסך "תעודת חזרות מצילום", שאלה אחת: "תעודה 3 היא תעודת חזרות?".
-// 10.12.2026, בעל העסק: "שיקפוץ כזה מסך … אישור או לא. אם אישור — ישר לבדיקה הרגילה. אם לא — תצלם בבקשה את התעודות שוב."
-// כן: נשמרת כתעודת חזרות מאותה קריאה (אותה שמירה כמו "שמור תעודת חזרות", בלי מסך הבדיקה), יוצאת מהקליטה, והקליטה ממשיכה.
-//     כבר נשמרה — רק יוצאת. הקריאה לא מספיקה לשמירה — יוצאת, ואומרים לצלם אותה במסך החזרות.
-// לא: כל הצילומים של הקליטה נמחקים ומסך הצילום נפתח — "צלם את התעודות שוב".
-// הכרטיס הישן (retPaperFromReceivingHtml) נשאר מתחת לחלון, לקליטה נעולה (טלפון אחר) שבה החלון אינו נפתח.
+// הקריאה נשארת בקליטה עד שהזיכוי נשמר. כשל בבדיקת הנייר מאפשר לתקן את הצילום בנפרד.
+let creditAskProblem = null;
 let creditAskBusy = false;
 const CREDIT_ASK_RETAKE = 'צלם את התעודות שוב.';
 function creditAskDocIndex() {
@@ -4688,7 +4697,14 @@ function creditAskSync() {
   if (index == null || !Number.isInteger(index)) { m.classList.add('hidden'); m.classList.remove('flex'); delete m.dataset.doc; return; }
   const many = (aiScanDocuments || []).length > 1;
   m.dataset.doc = String(index);
-  $('creditAskTitle').textContent = many ? 'תעודה ' + (index + 1) + ' היא תעודת חזרות?' : 'זו תעודת חזרות?';
+  const failed = creditAskProblem && creditAskProblem === aiScanDocuments[index] && !creditAskBusy;
+  $('creditAskTitle').textContent = failed ? 'הזיכוי לא נשמר' : many ? 'תעודה ' + (index + 1) + ' היא תעודת חזרות?' : 'זו תעודת חזרות?';
+  $('creditAskError').textContent = failed ? (many ? 'תעודה ' + (index + 1) : 'התעודה') +
+    ' נשארה בקליטה. לא הצלחנו לאמת את הנתונים בצילום. אפשר לקרוא אותו שוב או לתקן רק את צילום הזיכוי.' : '';
+  for (const id of ['creditAskError', 'creditAskRepair']) {
+    if (failed) $(id).classList.remove('hidden'); else $(id).classList.add('hidden');
+  }
+  if (failed) $('creditAskChoices').classList.add('hidden'); else $('creditAskChoices').classList.remove('hidden');
   let total = null;
   try { const hit = retPaperReceivingCandidates().find(c => c.index === index); total = hit ? hit.st.paperTotal : null; } catch (e) {}
   $('creditAskSum').textContent = total != null ? '₪' + fmtMoney(total) : '';
@@ -4700,19 +4716,47 @@ function creditAskSync() {
   m.classList.remove('hidden'); m.classList.add('flex');
 }
 function creditAskDone() { creditAskBusy = false; if (currentView === 'receiving') renderReceiving(); else creditAskSync(); }
+function repairReceivingCredit(index) {
+  const input = aiScanDocuments[index];
+  if (!input || creditAskBusy || aiScanBusy || !canEditDraft('receiving')) return;
+  receiptRememberScanResults();
+  if (!tnuvaScanDocIsCredit(input.scanResult?.doc)) return;
+  // רק הזיכוי ייקרא מחדש. הפענוח הקודם נשמר בטיוטה עד לקבלת קריאה חדשה.
+  input.cachedResult = null;
+  input.cachedPages = null;
+  creditAskProblem = null;
+  receiptPhotoCaptureOpen = true;
+  saveReceiptDraft();
+  renderReceiving();
+  $('creditPhoto_' + index)?.scrollIntoView({ block: 'nearest' });
+}
 async function creditAskYes() {
   const index = Number($('creditAskModal').dataset.doc);
-  if (creditAskBusy || !Number.isInteger(index) || !canEditDraft('receiving')) return;
+  if (creditAskBusy || !Number.isInteger(index) || creditAskDocIndex() !== index || !canEditDraft('receiving')) return;
+  const original = aiScanDocuments[index];
   let hit = null;
   try { hit = retPaperReceivingCandidates().find(c => c.index === index) || null; } catch (e) { hit = null; }
-  const drop = text => { if (receivingDropCreditDoc(index, { quiet: true })) { buzz(18); showToast(text, null, null, 3600); } creditAskDone(); };
-  if (!hit) { drop('התעודה יצאה מהקליטה. צלם אותה במסך החזרות.'); return; }
-  if (retPaperSavedFrom(hit.st)) { drop('התעודה כבר נשמרה בחזרות ✓'); return; }
+  if (!hit) {
+    creditAskProblem = aiScanDocuments[index];
+    creditAskSync();
+    $('creditAskRepair').focus();
+    return;
+  }
+  if (retPaperSavedFrom(hit.st)) {
+    if (receivingDropCreditDoc(index, { quiet: true })) { buzz(18); showToast('התעודה כבר נשמרה בחזרות ✓', null, null, 3600); }
+    creditAskDone();
+    return;
+  }
   const cur = retPaper || retPaperRestore();
-  if (cur && cur.saveTask) { showToast('יש תעודת חזרות מצילום שהשמירה שלה לא הסתיימה — סיים אותה קודם', 'פתח', openReturnsPaper, 5000); return; }
+  if (cur?.saveTask) {
+    if (cur.saveTask.data?.fromPaper?.key === retPaperKey(hit.st)) openReturnsPaper();
+    else showToast('יש תעודת חזרות מצילום שהשמירה שלה לא הסתיימה — סיים אותה קודם', 'פתח', openReturnsPaper, 5000);
+    return;
+  }
   const save = async () => {
     const input = aiScanDocuments[index];
-    hit.st.read.at = Date.now(); hit.st.receivingScanId = (input && input.scanId) || null;
+    if (creditAskBusy || !input || input !== original || creditAskDocIndex() !== index || !canEditDraft('receiving')) return;
+    hit.st.read.at = Date.now(); hit.st.receivingScanId = input.scanId || null;
     retPaper = hit.st; creditAskBusy = true; creditAskSync();
     try { await retPaperSave({ duplicateOk: true }); }
     finally { creditAskBusy = false; }
@@ -4725,10 +4769,11 @@ async function creditAskYes() {
   if (cur && cur.source !== 'receiving' && (cur.read || cur.pages.length || cur.step === 'reading')) {
     showConfirm('להחליף את התעודה שבצילום?', 'במסך "תעודת חזרות מצילום" כבר יש תעודה שלא נשמרה. היא תוחלף.', 'החלף', () => save()); return;
   }
-  save();
+  return save();
 }
 function creditAskNo() {
   if (creditAskBusy || aiScanBusy || receiptEntryMode !== 'photo' || !canEditDraft('receiving')) return;
+  if (creditAskProblem && creditAskProblem === aiScanDocuments[Number($('creditAskModal').dataset.doc)]) return;
   const n = Math.max(1, (aiScanDocuments || []).length);
   aiScanDocuments = Array.from({ length: n }, (_, i) => ({ noteIndex: i, amount: null, units: null, pages: [] }));
   reconcileData = null; pendingReceipt = null; receiptDupConfirmed = false; receiptLinesConfirmed = false;
@@ -4740,12 +4785,12 @@ function creditAskNo() {
   creditAskDone();
 }
 // גרסה 170: מה הכפתור הירוק של חשבונית זיכוי בקליטה עושה, בשביל הנוסח של בדיקת המחירים (receiptPriceSummaryHelpHtml): 'save' —
-// שומר כתעודת חזרות ומוציא מהקליטה; 'saved' — הנייר כבר נשמר, הכפתור רק מוציא; 'drop' — אי אפשר לשמור מכאן, הכפתור רק מוציא.
+// שומר כתעודת חזרות ומוציא מהקליטה. 'saved' — הנייר כבר נשמר. 'repair' — הצילום טעון בדיקה.
 function retPaperReceivingState(docIndex) {
   try {
     const hit = retPaperReceivingCandidates().find(c => c.index === Number(docIndex));
-    return !hit ? 'drop' : retPaperSavedFrom(hit.st) ? 'saved' : 'save';
-  } catch (e) { return 'drop'; }
+    return !hit ? 'repair' : retPaperSavedFrom(hit.st) ? 'saved' : 'save';
+  } catch (e) { return 'repair'; }
 }
 function openReturnsPaperFromReceiving(docIndex) {
   const hit = retPaperReceivingCandidates().find(c => c.index === docIndex);
@@ -4775,6 +4820,11 @@ function retPaperClose() { const back = retPaper && retPaper.source === 'receivi
 function retPaperCancel() {
   const st = retPaper;
   if (!st) { setView('returns'); return; }
+  if (st.saveTask && st.source === 'receiving') {
+    // שומרים את מזהה הניסיון גם אם יוצאים ממסך השמירה וחוזרים אליו.
+    setView('receiving');
+    return;
+  }
   if (st.saveTask) { showConfirm('לנקות את המסך?', 'השמירה שלא הגיעה לענן נשארת ב"פעולות שלא נשמרו" (הכפתור הצהוב), ואפשר לשלוח אותה משם.', 'נקה', retPaperClose); return; }
   // גרסה 170: מהקליטה הקריאה אינה נמחקת — חשבונית הזיכוי נשארת בקליטה, עם הכפתור הירוק שלה
   if (st.source === 'receiving' && st.read) { showConfirm('לחזור לקליטה בלי לשמור?', 'חשבונית הזיכוי נשארת בקליטה, ואפשר לשמור אותה אחר כך מהכפתור הירוק שלה.', 'חזור לקליטה', retPaperClose); return; }
@@ -4940,7 +4990,7 @@ function retPaperApplyRead(st, read) {
     let repaired = null;
     // קוד שאינו במאגר: תיקון ספרה אחת, רק כשמועמד יחיד והמחיר המודפס מאשר אותו (v47, כמו בקליטה).
     if (!product && code) { const hit = tnuvaRepairCode(code, row, built); if (hit) { product = hit.product; repaired = hit.code; } }
-    const paperQty = Number(row.quantity) || 0, paperUnit = Number(row.unitPriceExVat) || 0, paperTotal = r2(Number(row.lineTotalExVat) || 0);
+    const paperQty = Number(row.quantity) || 0, paperUnit = Number(row.unitPriceExVat) || 0, paperTotal = r2(Math.abs(Number(row.lineTotalExVat) || 0));
     const ci = product ? returnCreditInfo(product, day) : null;
     const fromCatalog = !!(ci && ci.price > 0);
     const description = String(row.description || '').trim();
@@ -5053,6 +5103,12 @@ async function retPaperSave(opts) {
   // שמירה שלא הגיעה לענן נשלחת שוב בדיוק כפי שהייתה — אותו מזהה ואותם נתונים — ולכן היא אינה
   // יוצרת תעודה שנייה גם כשהעותק מהתור ("פעולות שלא נשמרו") הספיק להיכנס קודם.
   const overlap = st.clearOverlap ? retPaperOverlap(st) : [];
+  if (!st.saveTask && st.source === 'receiving') {
+    const key = retPaperKey(st);
+    const queued = cloudFailedWrites.find(w => w.actionName === 'save returns paper' &&
+      w.task?.data?.fromPaper?.source === 'receiving' && w.task.data.fromPaper.key === key);
+    if (queued) st.saveTask = queued.task;
+  }
   if (!st.saveTask) {
     const id = makeOperationId('returns_paper');
     st.saveTask = { op: 'set', path: dataPath('returns', id), data: retPaperRecord(st, id), operationId: id };
@@ -5061,9 +5117,13 @@ async function retPaperSave(opts) {
   st.saving = true; retPaperPersist(); retPaperRefresh();
   let saved = false;
   try { saved = await runCloudTask('save returns paper', task); }
+  catch (e) { console.warn('Return save failed', e); }
   finally { st.saving = false; }
   if (retPaper !== st) return;
   if (!saved) { retPaperPersist(); retPaperRefresh(); return; }
+  retPaperSaved(st, task, overlap);
+}
+function retPaperSaved(st, task, overlap) {
   const id = task.path[task.path.length - 1];
   if (!returns.some(r => r.id === id)) returns.unshift(Object.assign({ id }, cloneSafe(task.data)));
   if (overlap.length) retPaperClearOverlap(overlap);
@@ -5081,6 +5141,19 @@ async function retPaperSave(opts) {
   }
   receiptHistoryFilter = 'all'; setView('receiptsHistory');
   showToast(savedText, null, null, 3200);
+}
+// שמירה אוטומטית אחרי חזרת החיבור מסיימת רק את הניסיון שבאמת אושר.
+function finishQueuedReceivingCredit(task) {
+  if (!task?.operationId || task.data?.fromPaper?.source !== 'receiving') return;
+  const st = retPaper || retPaperRestore();
+  if (st?.saveTask?.operationId !== task.operationId || st.saving) return;
+  if (currentView === 'receiving' || currentView === 'returnsPaper') {
+    retPaperSaved(st, task, st.clearOverlap ? retPaperOverlap(st) : []);
+  } else {
+    retPaper = null;
+    retPaperForget();
+    if (currentView === 'returns') renderReturns();
+  }
 }
 function retPaperStep(index, delta) {
   const st = retPaper, l = st && st.lines[index];
@@ -6521,6 +6594,7 @@ async function retryCloudFailedWrites() {
         if (shouldLogSilentCloudAction(item.actionName)) logSilentCloudActionIfNeeded(item.actionName, retryTask);
         else logCloudActionIfNeeded(item.actionName, retryTask);
         removeCloudFailedWrite(item.id); ok++;
+        if (item.actionName === 'save returns paper') finishQueuedReceivingCredit(retryTask);
       }
       catch (e) {
         if (e && e.code === 'duplicate-barcode') { removeCloudFailedWrite(item.id); duplicate++; continue; }
@@ -9557,6 +9631,12 @@ function receivingDropCreditDoc(docIndex, opts) {
   const docs = aiScanResponse && aiScanResponse.scan && Array.isArray(aiScanResponse.scan.documents) ? aiScanResponse.scan.documents : [];
   if (!tnuvaScanDocIsCredit(docs.find(d => d && Number(d.noteIndex) === docIndex))) return false;
   if (!canEditDraft('receiving', !!(opts && opts.quiet))) return false;
+  // גם לחיצה ישנה על כרטיס שכבר השתנה אינה יכולה להוציא זיכוי שטרם נשמר.
+  try {
+    const hit = retPaperReceivingCandidates().find(c => c.index === docIndex);
+    if (!hit) return false;
+    if (!retPaperSavedFrom(hit.st) && !(opts?.existing && retPaperDuplicate(hit.st)?.id === opts.existing)) return false;
+  } catch (e) { return false; }
   receiptRememberScanResults();
   if (n > 1) { aiScanDocuments.splice(docIndex, 1); aiScanDocuments.forEach((d, i) => { d.noteIndex = i; }); }
   else aiScanDocuments = [{ noteIndex: 0, amount: null, units: null, pages: [] }];
@@ -14356,8 +14436,8 @@ function receiptPriceSummaryHelpHtml(a, withActions) {
       const state = p.waitCredit ? retPaperReceivingState(p.waitDoc) : null;
       todo.push(!p.waitCredit ? 'טפל קודם ב' + other + ' (' + (withActions ? 'בכרטיס שלה למעלה' : 'במסך הקליטה') + ') — עד אז הבדיקה כאן לא יכולה לרוץ. אפשר להמשיך בקליטה בינתיים.'
         : state === 'save' ? other + ' היא חשבונית זיכוי — היא לא נקלטת כסחורה, ובגללה הבדיקה כאן לא רצה. שמור אותה כתעודת חזרות (' + green + '): היא תצא מהקליטה, והבדיקה כאן תרוץ לבד.'
-        : (state === 'saved' ? other + ' כבר נשמרה כתעודת חזרות, אבל היא עדיין בקליטה' : other + ' היא חשבונית זיכוי — היא לא נקלטת כסחורה') +
-          ', ובגללה הבדיקה כאן לא רצה. הוצא אותה מהקליטה (' + green + '), והבדיקה כאן תרוץ לבד.');
+        : state === 'saved' ? other + ' כבר נשמרה כתעודת חזרות, אבל היא עדיין בקליטה, ובגללה הבדיקה כאן לא רצה. הוצא אותה מהקליטה (' + green + '), והבדיקה כאן תרוץ לבד.'
+        : other + ' היא חשבונית זיכוי שטרם נשמרה. בדוק את צילום הזיכוי במסך הקליטה כדי להמשיך.');
     }
     if (p.unidentified.length) todo.push(withActions
       ? 'בחר את המוצר של ' + which + ' בכרטיס הסגול שמעל הבדיקה. ' + (p.identifyCompletes ? 'אחרי הבחירה הבדיקה תושלם לבד.' : 'אחרי הבחירה הבדיקה תתעדכן.')
@@ -17584,7 +17664,7 @@ function tnuvaAdaptScanPayload(payload) {
     if (isCredit) {
       doc.__tnuvaCredit = true;
       const creditRows = rows.filter(row => !retPaperZeroRow(row));
-      const sum = r2(creditRows.reduce((s, r) => s + (Number(r && r.lineTotalExVat) || 0), 0));
+      const sum = r2(Math.abs(creditRows.reduce((s, r) => s + (Number(r && r.lineTotalExVat) || 0), 0)));
       scan.warnings.push('חשבונית זיכוי (' + creditRows.length + ' שורות, ₪' + fmtMoney(sum) + ') — היא אינה נקלטת כסחורה. שמור אותה כתעודת חזרות מהכרטיס שבמסך הקליטה, והיא תצא מהקליטה.');
     }
     if (returnRows.length && !isCredit) {
@@ -25907,7 +25987,8 @@ $('shortCreditCancel').addEventListener('click', hideShortCreditPrompt);
 $('shortCreditOk').addEventListener('click', confirmShortCredit);
 $('shortCreditAmount').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmShortCredit(); } });
 $('shortCreditModal').addEventListener('click', (e) => { if (e.target === $('shortCreditModal')) hideShortCreditPrompt(); });
-$('creditAskYes').addEventListener('click', () => { creditAskYes(); });
+$('creditAskYes').addEventListener('click', creditAskYes);
+$('creditAskRepair').addEventListener('click', () => repairReceivingCredit(Number($('creditAskModal').dataset.doc)));
 $('creditAskNo').addEventListener('click', () => { creditAskNo(); });
 // v246: גם הדיאלוג של השלמת סחורה יושב מחוץ ל-#app — מאזינים ישירים
 $('shortGoodsCancel').addEventListener('click', hideShortGoodsPrompt);
@@ -27208,6 +27289,14 @@ app.addEventListener('click', (e) => {
     if (role === 'rc-photo-add-doc' && aiScanDocuments.length < 4) {
       aiScanDocuments.push({ noteIndex: aiScanDocuments.length, amount: null, units: null, pages: [] });
     } else if (role === 'rc-photo-remove-doc' && aiScanDocuments.length > 1) {
+      const input = aiScanDocuments[docIndex];
+      if (tnuvaScanDocIsCredit(input?.scanResult?.doc) && retPaperReceivingState(docIndex) !== 'saved') {
+        showConfirm('להסיר זיכוי שלא נשמר?', 'תעודה ' + (docIndex + 1) + ' לא תירשם בחזרות אם תסיר אותה עכשיו.', 'הסר בלי לשמור', () => {
+          if (aiScanBusy || aiScanDocuments[docIndex] !== input || !canEditDraft('receiving')) return;
+          aiScanDocuments.splice(docIndex, 1); receiptScanChanged(); renderReceiving();
+        });
+        return;
+      }
       aiScanDocuments.splice(docIndex, 1); aiScanDocuments.forEach((d, i) => { d.noteIndex = i; });
     } else if (role === 'rc-photo-repair') { receiptPhotoCaptureOpen = true; }
     if (role === 'rc-photo-add-doc' || role === 'rc-photo-remove-doc') receiptScanChanged();
@@ -27218,10 +27307,19 @@ app.addEventListener('click', (e) => {
   // גרסה 169: תעודת חזרות מצילום
   if (role === 'ret-paper') { openReturnsPaper(); return; }
   if (role === 'rc-credit-to-returns') { openReturnsPaperFromReceiving(parseInt(t.dataset.doc, 10)); return; }
-  // גרסה 170: חשבונית זיכוי שכבר נשמרה (או שאינה נשמרת מכאן) יוצאת מהקליטה בלחיצה אחת
+  if (role === 'rc-credit-retry') {
+    const input = aiScanDocuments[Number(t.dataset.doc)];
+    if (receiptPhotoCaptureOpen && tnuvaScanDocIsCredit(input?.scanResult?.doc) && !tnuvaCachedDoc(input)
+        && aiScanDocuments.every(d => d === input || tnuvaCachedDoc(d))) {
+      return tnuvaStartPaperScan({ manualQuantities: receiptUsesManualQuantities(), intent: receiptQuantityIntent });
+    }
+    return;
+  }
+  if (role === 'rc-credit-repair') { repairReceivingCredit(Number(t.dataset.doc)); return; }
+  // הוצאה מכוונת של נייר שכבר נרשם
   if (role === 'rc-credit-drop') {
     if (!canEditDraft('receiving')) return; // הקליטה נעולה — ההודעה של canEditDraft אומרת למה
-    if (receivingDropCreditDoc(parseInt(t.dataset.doc, 10), { quiet: true })) { buzz(18); showToast('חשבונית הזיכוי יצאה מהקליטה ✓', null, null, 2600); renderReceiving(); }
+    if (receivingDropCreditDoc(parseInt(t.dataset.doc, 10), { quiet: true, existing: t.dataset.existing })) { buzz(18); showToast('חשבונית הזיכוי יצאה מהקליטה ✓', null, null, 2600); renderReceiving(); }
     else if (!aiScanBusy) showToast('לא הצלחתי להוציא את התעודה מהקליטה — רענן את המסך ונסה שוב', null, null, 3200);
     return;
   }
