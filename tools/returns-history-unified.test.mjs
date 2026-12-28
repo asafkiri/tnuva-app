@@ -314,7 +314,7 @@ test('מאזן הזיכויים מול הספק יושב בראש המסך המ�
   const banner = c.run('returnsBalanceBannerHtml()');
   assert.ok(banner.length > 0 && html.includes(banner), 'הבאנר של returnsBalanceBannerHtml מופיע במסך');
   assert.ok(banner.includes('<i class="fa-solid fa-scale-unbalanced"></i> הספק חייב לך ₪' + c.run('fmtMoney(' + GAP_OWED + ')') + ' על חזרות</div>'), 'אדום: הספק חייב');
-  assert.ok(banner.includes('סך הכל מכל החזרות'), 'ההסבר של הבאנר הישן');
+  assert.ok(banner.includes('רק הפרשים של יותר משקל לתעודה'));
   assert.ok(html.indexOf(banner) < html.indexOf(c.run('receiptsRangeHtml()')), 'לפני סיכום התקופה');
   assert.ok(html.indexOf(banner) > html.indexOf('ניהול תעודות'), 'אחרי סרגל הסינון וניהול התעודות');
   // מאוזן: ירוק
@@ -331,6 +331,32 @@ test('מאזן הזיכויים מול הספק יושב בראש המסך המ�
   assert.equal(none.run('returnsBalanceBannerHtml()'), '');
   none.run('renderReceiptsHistory()');
   assert.ok(!/על חזרות|זיכויי החזרות/.test(app(none)) && !app(none).includes('fa-scale-unbalanced"></i> הספק חייב לך ₪'));
+});
+
+test('הפרשים קטנים נשמרים במאזן ולא הופכים להתראה מצטברת בשום כיוון', () => {
+  for (const gaps of [[0.60, -0.10, 0.05], Array(25).fill(0.70), Array(25).fill(-0.70), [1, 1]]) {
+    const docs = gaps.map((gap, i) => ({ ...VERIFIED_OK, id: 'round-' + i, creditNoteTotal: SENT_EX - gap }));
+    const c = setup([...docs, PENDING]);
+    const before = json(c, 'returns');
+    c.run('renderReceiptsHistory()');
+    assert.equal(c.run('returnsBalance().bal'), Number(gaps.reduce((sum, gap) => sum + gap, 0).toFixed(2)));
+    assert.equal(c.run('returnsBalanceBannerHtml()'), '');
+    assert.ok(app(c).includes('חזרה אחת מחכה לזיכוי'));
+    assert.deepEqual(json(c, 'returns'), before);
+    assert.deepEqual(c.writes, []);
+  }
+});
+
+test('התראה על פער גדול שומרת על הסכום שלו בלי תוספת או קיזוז של אגורות מתעודות אחרות', () => {
+  const small = { ...VERIFIED_OK, creditNoteTotal: SENT_EX - 0.65 };
+  const c = setup([small, VERIFIED_GAP]);
+  assert.match(c.run('returnsBalanceBannerHtml()'), /הספק חייב לך ₪7\.42 על חזרות/);
+  const over = setup([small, { ...VERIFIED_OK, id: 'over', creditNoteTotal: SENT_EX + 1.01 }]);
+  assert.match(over.run('returnsBalanceBannerHtml()'), /הספק זיכה ₪1\.01 יותר מדי/);
+  const quantity = setup([{ ...VERIFIED_GAP, creditNoteTotal: SENT_EX - 0.65 }]);
+  quantity.run('renderReceiptsHistory()');
+  assert.match(app(quantity), /נותר פער/);
+  assert.match(app(quantity), /פירוט הפער/);
 });
 
 test('שורות המצב מתחת לסרגל הסינון: כמה ממתינות לאימות וכמה עם פער פתוח — ביחיד וברבים', () => {
