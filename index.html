@@ -528,10 +528,18 @@
             <div class="font-black text-sm text-slate-700 mb-3"><i class="fa-solid fa-tag text-blue-600 ml-1"></i> פרטי המוצר</div>
             <label class="text-[11px] text-slate-400 font-bold block mb-1">שם המוצר *</label>
             <input id="prod_name" type="text" autocomplete="off" class="w-full p-3 rounded-xl border-2 border-slate-200 outline-none font-bold focus:border-blue-500 mb-3" placeholder="שם המוצר">
-            <label class="text-[11px] text-slate-400 font-bold block mb-1">ברקוד</label>
+            <label for="prod_barcode" class="text-[11px] text-slate-400 font-bold block mb-1">ברקוד</label>
             <div class="flex items-center gap-2 mb-3">
               <input id="prod_barcode" type="text" inputmode="numeric" autocomplete="off" class="flex-1 min-w-0 p-3 rounded-xl border-2 border-slate-200 outline-none font-bold tracking-wide text-center focus:border-blue-500" placeholder="ללא ברקוד">
               <button id="pr_scanbc" class="btn-tap shrink-0 w-12 h-12 rounded-xl font-black bg-blue-50 text-blue-700 flex items-center justify-center" title="סרוק ברקוד"><i class="fa-solid fa-camera"></i></button>
+            </div>
+            <div id="prod_duplicate" class="hidden mb-3 rounded-xl border-2 border-red-300 bg-red-50 p-3 text-red-900">
+              <div id="prod_duplicateText" role="alert" aria-atomic="true">
+                <div class="text-sm font-black text-red-700"><i class="fa-solid fa-circle-exclamation ml-1" aria-hidden="true"></i>הברקוד כבר קיים במאגר</div>
+                <div id="prod_duplicateName" class="mt-1 font-black leading-snug break-words"></div>
+                <div id="prod_duplicateHint" class="mt-1 text-xs font-bold"></div>
+              </div>
+              <button id="prod_useExisting" type="button" class="btn-tap mt-2 w-full rounded-xl bg-blue-600 py-3 px-2 text-sm font-black text-white"></button>
             </div>
             <label class="text-[11px] text-slate-400 font-bold block mb-1">קטגוריית מוצר ורווח *</label>
             <select id="prod_category" class="w-full p-3 rounded-xl border-2 border-slate-200 outline-none font-bold bg-white focus:border-blue-500"></select>
@@ -824,7 +832,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '181'; // התאמת התעודה בשמירת כמויות הנייר
+const APP_VERSION = '182'; // בחירת מוצר קיים ישירות משורת התעודה
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -893,7 +901,8 @@ const pendingUnitIntents = {};
 
 const $ = (id) => document.getElementById(id);
 const app = $('app');
-let barcodeDuplicateNotice = { product: '', prompt: '' };
+let barcodeDuplicateNotice = { prompt: '' };
+let productBarcodeChoice = null;
 
 // משווים ברקודים בצורה עקבית בלבד — בלי לשנות את הערך השמור במוצר.
 // כך "123-456" ו־"123456", או ברקוד עם רווח נסתר, אינם פותחים מוצר נוסף.
@@ -949,24 +958,112 @@ function setPromptBarcodeBlocked(blocked) {
   btn.style.opacity = blocked ? '0.55' : '';
   btn.style.pointerEvents = blocked ? 'none' : '';
 }
-function syncBarcodeDuplicateState(scope, input, exceptId, notify) {
-  const duplicate = findProductByBarcode(input && input.value, exceptId);
+function syncPromptBarcodeDuplicate(notify) {
+  const input = $('promptInput');
+  const duplicate = findProductByBarcode(input && input.value, pendingBarcodeProductId);
   const key = duplicate ? (normalizeBarcode(input && input.value) + '|' + duplicate.id) : '';
   if (input) input.setCustomValidity(duplicate ? 'הפריט כבר קיים' : '');
-  if (scope === 'product') setProductBarcodeBlocked(!!duplicate);
-  else setPromptBarcodeBlocked(!!duplicate);
-  if (duplicate && notify && barcodeDuplicateNotice[scope] !== key) {
-    barcodeDuplicateNotice[scope] = key;
+  setPromptBarcodeBlocked(!!duplicate);
+  if (duplicate && notify && barcodeDuplicateNotice.prompt !== key) {
+    barcodeDuplicateNotice.prompt = key;
     showToast(duplicateBarcodeMessage(duplicate), null, null, 3800);
   }
-  if (!duplicate) barcodeDuplicateNotice[scope] = '';
+  if (!duplicate) barcodeDuplicateNotice.prompt = '';
   return duplicate;
 }
-function syncProductBarcodeDuplicate(notify) {
-  return syncBarcodeDuplicateState('product', $('prod_barcode'), priceEditId, notify);
+// כרטיס המוצר נשאר פתוח גם כשעוברים לסריקה. ההצעה שייכת רק לברקוד הנוכחי.
+function syncProductBarcodeDuplicate(reveal, cloudHit = null) {
+  const input = $('prod_barcode'), panel = $('prod_duplicate'), button = $('prod_useExisting');
+  const barcode = normalizeBarcode(input.value);
+  const matches = barcode ? products.filter(p => p.id !== priceEditId && normalizeBarcode(p.barcode) === barcode) : [];
+  const product = cloudHit || matches[0];
+  productBarcodeChoice = null;
+  setProductBarcodeBlocked(!!product);
+  input.setCustomValidity(product ? 'הברקוד כבר קיים במאגר' : '');
+  panel.classList.toggle('hidden', !product);
+  if (!product) {
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+    return null;
+  }
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', 'prod_duplicateText');
+  if (cloudHit) showDuplicateBarcode(cloudHit);
+  const target = prodAfterSaveTarget, ctx = tnuvaRowProductContext;
+  const name = product.name || 'מוצר ללא שם';
+  let hint = '', blocked = '';
+  if (matches.length > 1 || (matches.length && matches[0].id !== product.id)) {
+    blocked = 'צריך לתקן את כפילות הברקוד במאגר לפני הבחירה.';
+  } else if (!matches.length || normalizeBarcode(product.barcode) !== barcode) {
+    blocked = 'ממתין לעדכון רשימת המוצרים מהענן.';
+  } else if (target === 'tnuva_row') {
+    const printed = String(ctx && ctx.code || '').replace(/\D/g, '').replace(/^0+/, '');
+    const code = tnuvaCodeOf(barcode);
+    if (!ctx || product.hidden || !(aiCatalogBarcodeIsSafe(barcode) || tnuvaShortCodeProduct(product))) {
+      blocked = 'המוצר אינו זמין לשיוך. בדוק את הברקוד במאגר.';
+    } else if (printed && code && printed !== code) {
+      hint = 'שים לב, בשורה נקרא הקוד ' + printed + ' וקוד המוצר הוא ' + code + '.';
+    }
+  } else if (!target) {
+    hint = 'הפרטים שהקלדת בטופס לא יישמרו.';
+  }
+  $('prod_duplicateName').textContent = matches.length > 1 ? 'יש כמה מוצרים עם הברקוד הזה' : name;
+  $('prod_duplicateHint').textContent = blocked || hint;
+  button.classList.toggle('hidden', !!blocked);
+  if (!blocked) {
+    productBarcodeChoice = { id: product.id, barcode, name: product.name };
+    button.textContent = target === 'tnuva_row' && ctx.line != null ? 'זה המוצר – שייך לשורה ' + ctx.line
+      : target ? 'בחר במוצר הזה' : 'פתח את המוצר הקיים';
+  }
+  if (reveal) requestAnimationFrame(() => {
+    if (!panel.classList.contains('hidden')) panel.scrollIntoView({ block: 'nearest' });
+  });
+  return product;
 }
-function syncPromptBarcodeDuplicate(notify) {
-  return syncBarcodeDuplicateState('prompt', $('promptInput'), pendingBarcodeProductId, notify);
+function useExistingBarcodeProduct() {
+  const choice = productBarcodeChoice, target = prodAfterSaveTarget;
+  if (!choice || $('prodModal').classList.contains('hidden')) return false;
+  const product = syncProductBarcodeDuplicate(false);
+  if (!productBarcodeChoice || product.id !== choice.id || product.name !== choice.name || productBarcodeChoice.barcode !== choice.barcode) {
+    showToast('פרטי המוצר השתנו. בדוק את הברקוד שוב.');
+    return false;
+  }
+  if (target === 'tnuva_row') {
+    if (!canEditDraft('receiving')) return false;
+    const ctx = tnuvaRowProductContext;
+    const row = receiptFindAuditRow(ctx.documentIndex, ctx.sourceIndex);
+    if (!row || receiptRowProductSearchStamp(row) !== ctx.stamp) {
+      hideProdModal();
+      showToast('שורת התעודה השתנתה. פתח אותה מחדש.');
+      return false;
+    }
+    // כמו בחירה מפורשת בחיפוש במאגר: רק זהות השורה, בלי לקלוט כמות או לשמור את הטופס.
+    if (!receiptAssignRowProduct(ctx, product, choice.barcode, 'picked_from_catalog')) return false;
+    hideProdModal();
+    return true;
+  }
+  if (target === 'ai_unknown') {
+    if (!canEditDraft('receiving')) return false;
+    return aiAdoptExistingUnknownProduct(product, aiUnknownProductCreateContext);
+  }
+  if (target === 'promo_import' || target === 'promo_import_name') {
+    const next = promoImport && promoImport.missing.find(m => !m.done);
+    const byName = target === 'promo_import_name';
+    if (!next || (byName ? promoImport.stage !== 'matching' || next.key !== promoImport.creatingRowKey || tnvPromoIdentityConflict(next.name, product.name)
+      : promoImport.stage !== 'wizard' || normalizeBarcode(next.barcode) !== choice.barcode)) {
+      showToast('המוצר אינו מתאים לשורת המבצע. בדוק את הברקוד.');
+      return false;
+    }
+    hideProdModal();
+    if (byName) promoImportResolveName(product.id);
+    else promoImportProductSaved(product);
+    return true;
+  }
+  const fromScan = priceFromScan;
+  hideProdModal();
+  if (target) promptQty(product, target);
+  else openProdModal(product, fromScan);
+  return true;
 }
 // לפני שמירה בודקים גם את הרשימה העדכנית בענן, למקרה שמכשיר אחר הוסיף מוצר
 // רגע לפני שהמסך המקומי התעדכן. אין כאן שינוי למבנה הנתונים הקיים.
@@ -2484,6 +2581,7 @@ function startListeners() {
     const arr = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     arr.sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
     products = arr;
+    if (productEditorScanReturn || !$('prodModal').classList.contains('hidden')) syncProductBarcodeDuplicate(false);
     let changed = false;
     const repainted = [];
     products.forEach(p => {
@@ -15398,6 +15496,7 @@ function receiptOpenRowProductScan(documentIndex, sourceIndex) {
   const row = receiptFindAuditRow(documentIndex, sourceIndex);
   if (!row) { showToast('השורה כבר אינה בבדיקה — רענן את המסך', null, null, 3200); return false; }
   tnuvaRowProductContext = { documentIndex: Number(documentIndex), sourceIndex: Number(sourceIndex), rowIndex: Number(row.rowIndex),
+    stamp: receiptRowProductSearchStamp(row), line: row.line,
     code: String(row.code || ''), name: String(row.name || ''), unitPrice: row.originalUnitPrice, quantity: row.quantity };
   scanPurpose = 'rowproduct';
   openScanner();
@@ -15407,6 +15506,7 @@ function receiptOpenRowNewProduct(documentIndex, sourceIndex) {
   const row = receiptFindAuditRow(documentIndex, sourceIndex);
   if (!row) { showToast('השורה כבר אינה בבדיקה — רענן את המסך', null, null, 3200); return false; }
   tnuvaRowProductContext = { documentIndex: Number(documentIndex), sourceIndex: Number(sourceIndex), rowIndex: Number(row.rowIndex),
+    stamp: receiptRowProductSearchStamp(row), line: row.line,
     code: String(row.code || ''), name: String(row.name || ''), unitPrice: row.originalUnitPrice, quantity: row.quantity };
   receiptOpenRowProductEditor('');
   return true;
@@ -23072,7 +23172,6 @@ function openProdModal(p, fromScan, presetCode, afterSaveTarget) {
   productCreateId = p ? null : makeOperationId('prod');
   prodAfterSaveTarget = afterSaveTarget || null;
   productEditorScanReturn = false;
-  barcodeDuplicateNotice.product = '';
   $('prodTitle').textContent = p ? 'עריכת מוצר' : 'מוצר חדש';
   $('prod_name').value = p ? (p.name || '') : '';
   $('prod_barcode').value = p ? (p.barcode || '') : (presetCode || '');
@@ -23109,11 +23208,16 @@ function openProdModal(p, fromScan, presetCode, afterSaveTarget) {
   const m = $('prodModal'); m.classList.remove('hidden'); m.classList.add('flex');
   const scroll = $('prodFormScroll'); if (scroll) scroll.scrollTop = 0;
   const focusId = p ? (fromScan ? 'prod_price' : '') : 'prod_name';
-  if (focusId) setTimeout(() => { const i = $(focusId); if (i) { i.focus(); if (i.select) i.select(); } }, 80);
+  const session = prodSaveSession;
+  if (focusId) setTimeout(() => {
+    if (session !== prodSaveSession || m.classList.contains('hidden') || productBarcodeChoice) return;
+    const i = $(focusId); if (i) { i.focus(); if (i.select) i.select(); }
+  }, 80);
 }
 function hideProdModal() {
   const m = $('prodModal'); m.classList.add('hidden'); m.classList.remove('flex');
-  barcodeDuplicateNotice.product = '';
+  productBarcodeChoice = null;
+  $('prod_duplicate').classList.add('hidden');
   setAiUnknownProductBarcodeLock(false);
   setProductBarcodeBlocked(false);
   priceEditId = null; priceFromScan = false; productCreateId = null; prodAfterSaveTarget = null; productEditorScanReturn = false; aiUnknownProductCreateContext = null; tnuvaRowProductContext = null;
@@ -23207,8 +23311,7 @@ async function saveProd(again) {
     if (localMatches.length > 1) { showToast('נמצאה כפילות ברקוד במאגר — לא בוצע שיוך אוטומטי', null, null, 4300); return; }
     if (localMatches.length === 1) { aiAdoptExistingUnknownProduct(localMatches[0].product, unknownCreateContext); return; }
   } else {
-    const duplicate = findProductByBarcode(barcode, docId);
-    if (duplicate) { syncProductBarcodeDuplicate(false); showDuplicateBarcode(duplicate, $('prod_barcode')); return; }
+    if (syncProductBarcodeDuplicate(true)) return;
   }
   if (aiUnknownMode) {
     const beforeCloudLookup = aiUnknownProductCreateContextStatus(unknownCreateContext, $('prod_barcode').value, true);
@@ -23225,10 +23328,10 @@ async function saveProd(again) {
     prodSaveChecking = saveSession;
     showCloudBusy('בודק שהברקוד אינו קיים כבר בענן...');
     let cloudDuplicate = null;
-    try { cloudDuplicate = await findCloudProductByBarcode(barcode, docId); }
+    try { cloudDuplicate = await findCloudProductByBarcode(barcode, id); }
     finally { if (prodSaveChecking === saveSession) { prodSaveChecking = 0; hideCloudBusy(); } }
-    if (saveSession !== prodSaveSession) return;
-    if (cloudDuplicate) { setProductBarcodeBlocked(true); showDuplicateBarcode(cloudDuplicate, $('prod_barcode')); return; }
+    if (saveSession !== prodSaveSession || normalizeBarcode($('prod_barcode').value) !== normalizeBarcode(barcode)) return;
+    if (syncProductBarcodeDuplicate(true, cloudDuplicate)) return;
   }
   const category = ($('prod_category').value || '').trim() || null;
   if (!id && !pricingCatsLoaded) { showToast('הקבוצות עדיין נטענות — המתן רגע ונסה שוב', null, null, 3000); return; }
@@ -23287,7 +23390,9 @@ async function saveProd(again) {
         showToast('מוצר נוסף במקביל, אך לא ניתן להוכיח שהוא ההתאמה היחידה — השמירה נעצרה', null, null, 4600);
         return;
       }
-      if (transactionDuplicate) { setProductBarcodeBlocked(true); showDuplicateBarcode(transactionDuplicate, $('prod_barcode')); }
+      if (transactionDuplicate && saveSession === prodSaveSession && normalizeBarcode($('prod_barcode').value) === normalizeBarcode(barcode)) {
+        syncProductBarcodeDuplicate(true, transactionDuplicate);
+      }
       return;
     }
     savedProduct = products.find(x => x.id === docId) || { id: docId, ...data };
@@ -26677,6 +26782,7 @@ $('qtyModal').addEventListener('input', (e) => {
 });
 $('prod_cancel').addEventListener('click', hideProdModal);
 $('prod_save').addEventListener('click', () => saveProd(false));
+$('prod_useExisting').addEventListener('click', useExistingBarcodeProduct);
 $('prod_again').addEventListener('click', () => saveProd(true));
 $('prod_del').addEventListener('click', delProdFromModal);
 $('pr_scanbc').addEventListener('click', scanProdBarcode);
