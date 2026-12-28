@@ -171,6 +171,45 @@ test('a delivery note, a mixed note and a paper that does not close are not save
   assert.match(json(c, 'retPaper.problems').join(' '), /החשבון לא נסגר: שורות הפריטים ₪822\.00 = ₪822\.00, אבל "סהכ חייב מעמ" נקרא ₪823\.00/);
 });
 
+test('a credit read from a gallery image keeps signed evidence and saves positive crate credits once', async () => {
+  const rows = [row(1, '59259', 'ארגז א', 9, 15.10, -135.90), row(2, '59549', 'ארגז ב', 3, 22, -66),
+    row(3, '59631', 'ארגז ג', 6, 13.50, -81), row(4, null, 'בקבוק פקדון', null, null, 0)];
+  const paper = creditPaper({ rows, itemsPrintedLines: 3, itemsSectionTotalExVat: -282.90, subtotalExVat: -282.90,
+    totalInclVat: -333.80, vatAmount: -50.92, roundingDiff: .02 });
+  const c = await readPaper(setup({ paper }));
+  assert.equal(c.run('retPaper.step'), 'review');
+  assert.deepEqual(json(c, 'retPaper.read.raw.rows.map(r => r.lineTotalExVat)'), [-135.90, -66, -81, 0]);
+  assert.deepEqual(json(c, 'retPaper.lines.map(r => r.paperTotal)'), [135.90, 66, 81]);
+  await c.run('retPaperSave()');
+  assert.equal(paperWrites(c).length, 1);
+  const { data } = paperWrites(c)[0];
+  assert.equal(data.totalExVat, 282.90);
+  assert.equal(data.creditNoteTotal, 282.90);
+  assert.equal(data.credited, true);
+  assert.equal(data.creditStatus, 'ok');
+  assert.equal(data.returnKind, 'daily');
+  assert.equal(data.fromPaper.source, 'returns');
+});
+
+test('negative credit totals in a returns section work with an unknown product and no unit price', async () => {
+  const paper = creditPaper({ rows: [row(1, '99988', 'ארגז', 3, null, -12, { section: 'returns' })],
+    itemsPrintedLines: null, itemsSectionTotalExVat: null, returnsPrintedLines: 1, returnsSectionTotalExVat: -12,
+    subtotalExVat: -12, vatAmount: -2.16, totalInclVat: -14.16, roundingDiff: 0 });
+  const c = await readPaper(setup({ paper, products: [] }));
+  assert.equal(c.run('retPaper.step'), 'review');
+  assert.equal(c.run('retPaper.lines[0].unitPrice'), 4);
+  assert.equal(c.run('retPaperTotals(retPaper).expected'), 12);
+});
+
+test('negative row amounts in ordinary goods are still invalid', () => {
+  const c = setup();
+  const plain = creditPaper({ docType: 'invoice', rows: [row(1, '59259', 'ארגז', 1, 15.1, -15.1)],
+    itemsPrintedLines: 1, itemsSectionTotalExVat: 15.1, subtotalExVat: 15.1, vatAmount: 2.72, totalInclVat: 17.82 });
+  c.context.invoice = plain.scan.documents[0];
+  assert.equal(c.run('tnuvaPaperCheck(invoice, 1).ok'), false);
+  assert.equal(c.run('tnuvaPaperIsCredit(invoice)'), false);
+});
+
 test('the items counter: unread, or counting the 0.00 row too — the agora-exact sum still decides', async () => {
   for (const [printed, note] of [[null, /מונה "פריטים" לא נקרא/], [5, /סופר גם את שורת ה-0\.00/]]) {
     const c = await readPaper(setup({ paper: creditPaper({ itemsPrintedLines: printed }) }));
@@ -302,6 +341,6 @@ test('an ordinary delivery note in receiving gets no such offer', async () => {
 
 test('the version (176: returns open on weekly), including the service worker note', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '184'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 184 — /);
+  assert.match(html, /const APP_VERSION = '185'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 185 — /);
 });
