@@ -263,6 +263,21 @@
       </div>
     </div>
 
+    <div id="historyDateModal" role="dialog" aria-modal="true" aria-labelledby="historyDateTitle" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4 z-[70]">
+      <div class="bg-white w-full min-w-0 max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl shadow-2xl p-5">
+        <h3 id="historyDateTitle" class="text-lg font-black text-slate-800">שינוי תאריך תעודה</h3>
+        <p id="historyDateSummary" class="mt-1 text-sm font-bold text-slate-600"></p>
+        <label for="historyDateInput" class="block mt-4 mb-1 text-sm font-bold text-slate-700">תאריך התעודה</label>
+        <input id="historyDateInput" type="date" required dir="ltr" aria-describedby="historyDateHint historyDateError" class="block w-full min-w-0 max-w-full h-12 px-2 rounded-xl border-2 border-slate-200 bg-white text-center text-base font-bold text-slate-800 focus:border-blue-500">
+        <p id="historyDateHint" class="mt-2 text-sm text-slate-600">התאריך יופיע בהיסטוריה ויקבע באיזה יום התעודה תיכלל בדוח לתשלום.</p>
+        <p id="historyDateError" role="alert" class="text-sm font-bold text-red-600"></p>
+        <div class="flex gap-2 mt-4">
+          <button type="button" id="historyDateCancel" class="btn-tap flex-1 py-3 rounded-xl bg-slate-100 text-slate-600 font-black">ביטול</button>
+          <button type="button" id="historyDateSave" class="btn-tap flex-1 py-3 rounded-xl bg-blue-600 text-white font-black disabled:opacity-60">שמור תאריך</button>
+        </div>
+      </div>
+    </div>
+
     <!-- v52: בוחר מיזוג תעודות חזרה פתוחות -->
     <div id="retMergeModal" role="dialog" aria-modal="true" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm items-center justify-center p-4 z-50">
       <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden flex flex-col max-h-[80vh]">
@@ -761,6 +776,7 @@ let receiptOpened = false;       // האם נפתחה תעודה (שער לפנ�
 // ספירה בלבד. התעודה נשמרת פתוחה עד שהנייר יגיע, ואז מקלידים את העוגנים
 // והבדיקה הרגילה (כולל סריקת AI כשיש פער) רצה מול הספירה שכבר נעשתה.
 let receiptNoDoc = false;        // הקליטה הנוכחית נפתחה בלי תעודה
+let historyDateEdit = null;
 let receiptAttachTarget = null;  // צירוף נייר לקליטה שכבר נשמרה בלי תעודה
 let receiptReconcileDraft = null, receiptReconcileSession = null, receiptReconcileSource = null;
 let reconcileData = null;        // נתוני מסך השוואת תעודה
@@ -832,7 +848,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '183'; // הפרשים קטנים בהחזרות אינם מצטברים להתראה
+const APP_VERSION = '184'; // שינוי תאריך בהיסטוריית התעודות
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -2753,6 +2769,7 @@ function rerender() {
 function setView(v, navOpts) {
   navOpts = navOpts || {};
   if (v === 'returnsHistory') v = 'receiptsHistory'; // v122: מסך היסטוריית החזרות אוחד לתוך מסך התעודות — כל הפניה ישנה (גם מהיסטוריית הדפדפן) נוחתת שם
+  if (historyDateEdit && v !== 'receiptsHistory') closeHistoryDate();
   // גרסה 176: נכנסים לחזרות ממסך אחר — תמיד חזרה שבועית. חזרה מצילום תעודה נשארת באותו טאב.
   if (v === 'returns' && currentView !== 'returns' && currentView !== 'returnsPaper') setReturnsSlot(navOpts.slot || 'weekly');
   currentView = v;
@@ -5680,29 +5697,87 @@ function openResend(order) {
   sendCtx = { type: 'order', items, resetCurrent: false };
   renderSendModal(items, 'שליחה חוזרת', 'order');
 }
-// v24: התעודה הפיזית מגיעה לרוב ימים אחרי המסירה — קובעים לה תאריך בדיעבד
-function openReturnDateEdit(r) {
-  const old = document.getElementById('retDateOverlay'); if (old) old.remove();
-  const ov = document.createElement('div');
-  ov.id = 'retDateOverlay';
-  ov.className = 'fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4';
-  const cur = r.docDate || r.date || '';
-  ov.innerHTML = '<div class="bg-white w-full max-w-sm rounded-2xl p-4 shadow-2xl">' +
-    '<div class="font-black text-slate-800 text-lg mb-1"><i class="fa-solid fa-calendar-pen text-blue-600"></i> תאריך התעודה</div>' +
-    '<div class="text-[11px] text-slate-400 font-bold mb-2">התאריך המודפס על תעודת החזרה מתנובה — הרשומה תסתדר לפיו ברשימה ובדוח.</div>' +
-    '<input id="retDateInput" type="date" value="' + cur + '" class="w-full h-11 text-center font-black border-2 border-slate-200 rounded-xl outline-none focus:border-blue-500 mb-3">' +
-    '<div class="flex gap-2"><button data-rde="save" class="btn-tap flex-1 bg-blue-600 text-white rounded-xl py-2.5 font-black">שמור</button><button data-rde="close" class="btn-tap flex-1 bg-slate-100 text-slate-600 rounded-xl py-2.5 font-black">ביטול</button></div>' +
-  '</div>';
-  ov.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-rde]'); if (!b && e.target !== ov) return;
-    if (!b || b.dataset.rde === 'close') { ov.remove(); return; }
-    const v = (document.getElementById('retDateInput').value || '').trim();
-    if (!v) { showToast('בחר תאריך', null, null, 2000); return; }
-    await runCloudTask('set return doc date', { op: 'update', path: dataPath('returns', r.id), data: { docDate: v }, operationId: makeOperationId('ret_docdate') });
-    ov.remove();
-    showToast('תאריך התעודה עודכן ל-' + dDisp(v), null, null, 2400);
-  });
-  document.body.appendChild(ov);
+// תאריך הנייר קובע את הסדר ואת יום הדיווח. תאריך ושעת ההקלדה נשמרים בנפרד.
+function historyDateButton(role, id) {
+  return '<button type="button" data-role="' + role + '" data-id="' + htmlEscape(id) + '" class="btn-tap w-full mt-2 bg-white border border-blue-200 text-blue-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> ערוך תאריך תעודה</button>';
+}
+function historyDateLabel(record) {
+  const day = anDocDate(record);
+  const keyed = new Date(record.timestamp);
+  if (!record.timestamp || !Number.isFinite(keyed.getTime())) return day ? dDisp(day) : 'ללא תאריך';
+  const keyedDay = keyed.toLocaleDateString('he-IL');
+  const keyedLabel = keyedDay + ' · ' + keyed.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  return day && dDisp(day) !== keyedDay
+    ? dDisp(day) + ' · <span class="text-slate-400 font-bold">הוקלד ' + keyedLabel + '</span>'
+    : keyedLabel;
+}
+function historyDateRecord(kind, id) {
+  return (kind === 'receipts' ? receipts : returns).find(record => record.id === id);
+}
+function openHistoryDate(kind, id) {
+  if (historyDateEdit) return;
+  const record = historyDateRecord(kind, id);
+  if (!record) return;
+  const receipt = kind === 'receipts';
+  if (receipt && receiptAttachTarget?.id === id) {
+    showToast('הקליטה פתוחה לצירוף תעודה. אפשר לערוך את התאריך במסך הקליטה.', null, null, 3500);
+    return;
+  }
+  const day = anDocDate(record);
+  historyDateEdit = { kind, id, day, timestamp: Number(record.timestamp || 0), saving: false };
+  const amount = receipt ? receiptPayableBaseEx(record) : returnTotals(record).ex;
+  $('historyDateSummary').textContent = (receipt ? 'תעודת קליטה' : 'תעודת חזרות / זיכוי') + ' · ₪' + fmtMoney(amount) + ' ללא מע״מ';
+  $('historyDateInput').value = day;
+  $('historyDateError').textContent = '';
+  $('historyDateModal').classList.remove('hidden');
+  $('historyDateModal').classList.add('flex');
+}
+function closeHistoryDate() {
+  if (historyDateEdit?.saving) return;
+  historyDateEdit = null;
+  $('historyDateModal').classList.add('hidden');
+  $('historyDateModal').classList.remove('flex');
+}
+async function saveHistoryDate() {
+  const edit = historyDateEdit;
+  if (!edit || edit.saving) return;
+  const day = $('historyDateInput').value;
+  const error = $('historyDateError');
+  if (!day || priceAuditDate(day) !== day) { error.textContent = 'יש לבחור תאריך תקין.'; return; }
+  if (day === edit.day) { closeHistoryDate(); return; }
+  if (!db || navigator.onLine === false) { error.textContent = 'אין חיבור. יש להתחבר ולנסות שוב.'; return; }
+  const { kind, id } = edit;
+  const unchanged = record => Number(record.timestamp || 0) === edit.timestamp && anDocDate(record) === edit.day;
+  const controls = [$('historyDateInput'), $('historyDateSave'), $('historyDateCancel')];
+  edit.saving = true;
+  controls.forEach(el => { el.disabled = true; });
+  $('historyDateSave').textContent = 'שומר…';
+  error.textContent = '';
+  try {
+    const ref = doc(db, ...dataPath(kind, id));
+    const result = await runTransaction(db, async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return 'התעודה כבר לא קיימת.';
+      if (!unchanged(snap.data())) return 'התעודה השתנתה במכשיר אחר. יש לסגור ולפתוח אותה מחדש.';
+      tx.update(ref, { docDate: day });
+      return '';
+    });
+    if (result) { error.textContent = result; return; }
+  } catch (e) {
+    error.textContent = 'התאריך לא נשמר. בדוק את החיבור ונסה שוב.';
+    return;
+  } finally {
+    edit.saving = false;
+    controls.forEach(el => { el.disabled = false; });
+    $('historyDateSave').textContent = 'שמור תאריך';
+  }
+  const local = historyDateRecord(kind, id);
+  if (local && unchanged(local)) local.docDate = day;
+  closeHistoryDate();
+  if (currentView === 'receiptsHistory') renderReceiptsHistory();
+  showToast('תאריך התעודה עודכן ל־' + dDisp(day), null, null, 2400);
+  logAction('update', 'שינוי תאריך תעודת ' + (kind === 'receipts' ? 'קליטה' : 'חזרות'),
+    (edit.day ? 'מ־' + dDisp(edit.day) + ' ' : '') + 'ל־' + dDisp(day), { kind, id, from: edit.day, to: day });
 }
 function openReturnsResend(r) {
   const items = (r.items || []).map(i => ({ name: i.name, barcode: i.barcode || '', qty: i.qty }));
@@ -20242,7 +20317,7 @@ function supplierCreditWarningHtml(list, compact) {
   if (!open.length) return '';
   const total = r2(open.reduce((a, r) => a + supplierCreditClaimAmount(r), 0));
   const details = compact ? '' : '<div class="mt-2 space-y-1">' + open.slice(0, 5).map(r => {
-    const d = r.timestamp ? new Date(r.timestamp).toLocaleDateString('he-IL') : '';
+    const d = anDocDate(r) ? dDisp(anDocDate(r)) : '';
     const c = r.supplierCreditClaim || {};
     return '<div class="bg-white/15 rounded-lg px-2 py-1.5 text-xs font-bold flex justify-between gap-2"><span class="truncate">' + d + ' · ' + (supplierCreditClaimItemsText(c) || 'מבצע ספק') + '</span><span class="shrink-0">₪' + fmtMoney(c.amount || 0) + '</span></div>';
   }).join('') + (open.length > 5 ? '<div class="text-xs font-bold opacity-90">ועוד ' + (open.length - 5) + '...</div>' : '') + '</div>';
@@ -21231,12 +21306,7 @@ async function undoReturnMerge(targetBackup, sourceBackup, trashId) {
 // --- היסטוריית תעודות + דוח טווח ---
 // כרטיס תעודת חזרות בתוך מסך תעודות הקליטה
 function returnCardInReceipts(r) {
-  const d = new Date(r.timestamp);
-  const retEff = r.docDate || r.date;
-  const retKeyed = d.toLocaleDateString('he-IL') + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-  const dateStr = ((retEff && r.date && retEff !== r.date)
-    ? dDisp(retEff) + ' · <span class="text-slate-400 font-bold">הוקלד ' + retKeyed + '</span>'
-    : retKeyed) +
+  const dateStr = historyDateLabel(r) +
     (r.returnKind === 'daily' ? ' <span class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 rounded px-1">יומית</span>' : ''); // v122: תג "יומית" — עבר לכאן מהיסטוריית החזרות שאוחדה
   const rt = returnTotals(r);
   const credited = !!r.credited;
@@ -21270,13 +21340,13 @@ function returnCardInReceipts(r) {
         '</div>'
       : '')) : '';
   const actionArea = !credited
-    ? retVerifyRowHtml(r, true) + '<button data-role="ret-resend" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-amber-300 text-amber-800 rounded-xl py-2 font-black text-[11px]"><i class="fa-brands fa-whatsapp"></i> שלח שוב בוואטסאפ</button>' + '<button data-role="ret-return-open" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-emerald-200 text-emerald-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-rotate-left"></i> החזר פריטים לרשימה הפתוחה</button>' + '<button data-role="ret-edit-items" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-indigo-200 text-indigo-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-pen-to-square"></i> ערוך פריטים בתעודה</button>' + '<button data-role="ret-edit-date" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-blue-200 text-blue-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-calendar-days"></i> ערוך תאריך תעודה</button>' + (returns.filter(x => !x.credited).length >= 2 ? retMergeBtnHtml(r.id) : '') + '<button data-role="ret-delete" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-red-200 text-red-600 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-trash-can"></i> מחק תעודה</button>'
+    ? retVerifyRowHtml(r, true) + '<button data-role="ret-resend" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-amber-300 text-amber-800 rounded-xl py-2 font-black text-[11px]"><i class="fa-brands fa-whatsapp"></i> שלח שוב בוואטסאפ</button>' + '<button data-role="ret-return-open" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-emerald-200 text-emerald-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-rotate-left"></i> החזר פריטים לרשימה הפתוחה</button>' + '<button data-role="ret-edit-items" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-indigo-200 text-indigo-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-pen-to-square"></i> ערוך פריטים בתעודה</button>' + historyDateButton('ret-edit-date', r.id) + (returns.filter(x => !x.credited).length >= 2 ? retMergeBtnHtml(r.id) : '') + '<button data-role="ret-delete" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-red-200 text-red-600 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-trash-can"></i> מחק תעודה</button>'
     : '<div class="mt-2">' + breakdown + creditPartsInfoHtml(r) + (openGap ? creditAddNoteHtml(r) : '') +
       '</div>' +
       // v123: פעולת האימות הראשית ברוחב מלא, ומתחתיה כפתור "בטל אימות" אחד עם טקסט — האייקון הבודד שישב לצידה ירד
       '<button data-role="rv-open" data-id="' + r.id + '" class="btn-tap w-full font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 ' + (openGap ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700') + '"><i class="fa-solid ' + (openGap ? 'fa-wrench' : 'fa-pen') + '"></i> ' + (openGap ? 'תקן פער' : 'ערוך זיכוי') + '</button>' +
       '<button data-role="uncredit" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-slate-300 text-slate-500 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-rotate-left"></i> פתח מחדש לתיקון</button>' +
-      '<button data-role="ret-edit-items" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-indigo-200 text-indigo-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-pen-to-square"></i> ערוך פריטים בתעודה</button>' + '<button data-role="ret-edit-date" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-blue-200 text-blue-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-calendar-days"></i> ערוך תאריך תעודה</button>' + '<button data-role="ret-delete" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-red-200 text-red-600 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-trash-can"></i> מחק תעודה</button>';
+      '<button data-role="ret-edit-items" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-indigo-200 text-indigo-700 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-pen-to-square"></i> ערוך פריטים בתעודה</button>' + historyDateButton('ret-edit-date', r.id) + '<button data-role="ret-delete" data-id="' + r.id + '" class="btn-tap w-full mt-2 bg-white border border-red-200 text-red-600 rounded-xl py-2 font-black text-[11px]"><i class="fa-solid fa-trash-can"></i> מחק תעודה</button>';
   return '<details class="bg-white rounded-2xl border-2 ' + borderCls + ' shadow-sm overflow-hidden">' +
     '<summary class="cursor-pointer">' +
       '<div class="' + barCls + ' px-4 py-2 flex items-center justify-between gap-2 font-black text-[13px]">' +
@@ -22302,12 +22372,7 @@ function renderReceiptsHistory() {
     '</details>' : '');
   if (!receipts.length && !returns.length) { app.innerHTML = head + filterBar + receiptsRangeHtml() + '<div class="text-center text-slate-400 py-10">אין תעודות עדיין</div>'; return; }
   const receiptCard = (rc) => {
-    const d = new Date(rc.timestamp);
-    const effD = rc.docDate || rc.date;
-    const lateKeyed = !!(effD && rc.date && effD !== rc.date);
-    const dateStr = lateKeyed
-      ? dDisp(effD) + ' · <span class="text-slate-400">הוקלד ' + d.toLocaleDateString('he-IL') + ' ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + '</span>'
-      : d.toLocaleDateString('he-IL') + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    const dateStr = historyDateLabel(rc);
     const di = receiptDiscrepancyInfo(rc);
     const payableEx = receiptPayableBaseEx(rc);
     const effectiveOpen = di.open;
@@ -22474,7 +22539,7 @@ function renderReceiptsHistory() {
           return '<div class="mt-2 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-xs text-emerald-800"><div class="font-black mb-1"><i class="fa-solid fa-scale-balanced"></i> ' + (hasAuto ? 'קיזוזים (כולל אוטומטי)' : 'קיזוזים שאושרו') + '</div>' + groups.map(o => '<div class="flex items-center justify-between gap-2 py-1 border-b border-emerald-100 last:border-0"><div class="font-bold min-w-0">' + receiptOffsetEntryText(rc, o) + '</div><button data-role="rc-offset-cancel" data-id="' + htmlEscape(rc.id) + '" data-group="' + htmlEscape(o.groupId || o.id) + '" class="btn-tap shrink-0 bg-white border border-emerald-300 text-rose-600 rounded-lg px-2 py-1 text-[10px] font-black">בטל</button></div>').join('') + (effectiveOpen ? '<div class="mt-1 pt-1 border-t border-emerald-200 text-rose-700 font-black"><i class="fa-solid fa-triangle-exclamation"></i> נשארו הפרשים נוספים — התעודה עדיין פתוחה</div>' : '<div class="mt-1 font-black">כל ההפרשים בתעודה הזאת טופלו ✓</div>') + '</div>';
         })() : '') +
         (legacyRecovering ? '<div class="mt-2 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs font-black text-amber-800"><i class="fa-solid fa-rotate"></i> משחזר קיזוז ישן…</div>' : '') +
-        (legacyRecovering ? '' : (function () { const m = findOffsetMatch(rc); if (!m) return ''; const od = new Date(m.other.timestamp).toLocaleDateString('he-IL'); const why = autoOffsetSkipReason(rc, m);
+        (legacyRecovering ? '' : (function () { const m = findOffsetMatch(rc); if (!m) return ''; const od = dDisp(anDocDate(m.other)); const why = autoOffsetSkipReason(rc, m);
             return '<div class="mt-2 bg-indigo-50 border-2 border-indigo-200 rounded-xl p-3">' +
               '<div class="text-xs font-black text-indigo-900 mb-1.5"><i class="fa-solid fa-lightbulb"></i> אפשר לקזז — לאשר?</div>' +
               (m.byPrice
@@ -22484,6 +22549,7 @@ function renderReceiptsHistory() {
               '<button data-role="rc-offset" data-id="' + rc.id + '" data-other="' + m.other.id + '" data-product="' + m.productId + '" data-other-product="' + (m.otherProductId || m.productId) + '" class="btn-tap w-full bg-indigo-600 text-white rounded-xl py-2 font-black text-sm"><i class="fa-solid fa-check"></i> אשר קיזוז</button>' +
             '</div>'; })()) +
         (legacyRecovering ? '<button disabled class="mt-2 w-full font-black py-2.5 rounded-xl text-sm bg-slate-100 text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> ממתין לשחזור הקיזוז</button>' : '<button data-role="rc-fix-open" data-id="' + rc.id + '" class="btn-tap mt-2 w-full font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 ' + (fixOpen ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700') + '"><i class="fa-solid ' + (fixOpen ? 'fa-wrench' : 'fa-pen') + '"></i> ' + (fixOpen ? 'תקן הפרשים' : 'ערוך תעודה') + '</button>') +
+        historyDateButton('rc-edit-date', rc.id) +
         '<button data-role="del-receipt" data-id="' + rc.id + '" class="btn-tap mt-2 w-full bg-red-50 text-red-600 font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-2"><i class="fa-solid fa-trash-can"></i> מחק תעודה</button>' +
       '</div>' +
     '</details>';
@@ -25830,6 +25896,10 @@ function hidePromoInfo() { const m = $('promoInfoModal'); m.classList.add('hidde
 
 // ===== חיווט אירועים =====
 $('confirmCancel').addEventListener('click', hideConfirm);
+$('historyDateCancel').addEventListener('click', closeHistoryDate);
+$('historyDateSave').addEventListener('click', saveHistoryDate);
+$('historyDateInput').addEventListener('input', () => { $('historyDateError').textContent = ''; });
+$('historyDateModal').addEventListener('click', e => { if (e.target === $('historyDateModal')) closeHistoryDate(); });
 // v204: הדיאלוג יושב מחוץ ל-#app, ולכן האצלת ה-data-role של האפליקציה
 // (הקשורה ל-#app בלבד) מעולם לא ראתה את הלחיצות — שני הכפתורים היו מתים.
 // מאזינים ישירים, כמו של confirmModal השכן.
@@ -27234,7 +27304,7 @@ app.addEventListener('click', (e) => {
   else if (role === 'del-contact') { const c = contacts.find(x => x.id === id); showConfirm('מחיקת איש קשר', 'למחוק את "' + (c ? c.name : '') + '"?', 'מחק', () => delContact(id)); }
   else if (role === 'resend') { const o = history.find(x => x.id === id); if (o) openResend(o); }
   else if (role === 'ret-resend') { const r = returns.find(x => x.id === id); if (r) openReturnsResend(r); }
-  else if (role === 'ret-edit-date') { const r = returns.find(x => x.id === id); if (r) openReturnDateEdit(r); }
+  else if (role === 'ret-edit-date' || role === 'rc-edit-date') openHistoryDate(role === 'rc-edit-date' ? 'receipts' : 'returns', id);
   else if (role === 'ret-delete') { showConfirm('מחיקת תעודת חזרה', 'למחוק את תעודת החזרה הזו? יישמר גיבוי ותוכל לבטל מיד אחרי.', 'מחק', () => delReturn(id)); }
   else if (role === 'ret-merge') { openReturnMergePicker(id); }
   else if (role === 'add-note') addNote();
@@ -27268,7 +27338,7 @@ app.addEventListener('click', (e) => {
   else if (role === 'rc-short-goods-cancel') showConfirm('ביטול השלמה בסחורה', 'לבטל את הסימון שהסחורה החסרה הגיעה? החוסר יחזור להיות פתוח ויופחת שוב מהתשלום.', 'בטל השלמה', () => cancelShortGoodsCredit(id));
   else if (role === 'ret-edit-items') openReturnItemsEdit(id);
   // v250: מחיקת תעודת חזרות שטרם אומתה — למקרה שהחזרות לא יצאו בפועל והפריטים נכנסו לרשימה חדשה
-  else if (role === 'del-return') { const r = returns.find(x => x.id === id); if (r && r.credited) { showToast('תעודה מאומתת — בטל קודם את האימות', null, null, 3000); } else showConfirm('מחיקת תעודת חזרות', 'למחוק את התעודה' + (r ? ' מ-' + new Date(r.timestamp).toLocaleDateString('he-IL') : '') + '? היא תישמר בסל המחזור ואפשר לשחזר.', 'מחק', () => delReturnDoc(id)); }
+  else if (role === 'del-return') { const r = returns.find(x => x.id === id); if (r && r.credited) { showToast('תעודה מאומתת — בטל קודם את האימות', null, null, 3000); } else showConfirm('מחיקת תעודת חזרות', 'למחוק את התעודה' + (r ? ' מ-' + dDisp(anDocDate(r)) : '') + '? היא תישמר בסל המחזור ואפשר לשחזר.', 'מחק', () => delReturnDoc(id)); }
   else if (role === 'ret-return-open') openRetReturnPicker(id);
   else if (role === 're-qty-minus') retEditStepQty(parseInt(id, 10), -1);
   else if (role === 're-qty-plus') retEditStepQty(parseInt(id, 10), 1);
@@ -27554,7 +27624,7 @@ app.addEventListener('click', (e) => {
   else if (role === 'rc-fix-open') openReceiptFix(id);
   else if (role === 'rc-offset-choose') openManualOffsetPicker(id, t.dataset.product, t.dataset.dir);
   else if (role === 'rc-offset-cancel') { const groupId = t.dataset.group; showConfirm('ביטול קיזוז', 'לבטל את הקיזוז? החוסר יחזור להיות מופחת מהתשלום והעודף יישאר הערה בלבד — והזוג הזה לא יקוזז שוב לבד.', 'בטל קיזוז', () => cancelReceiptOffset(id, groupId)); }
-  else if (role === 'rc-offset') { const otherId = t.dataset.other, productId = t.dataset.product, otherProductId = t.dataset.otherProduct || productId; const rc = receipts.find(x => x.id === id); const other = receipts.find(x => x.id === otherId); const m = rc ? findOffsetMatch(rc, otherId, productId, otherProductId) : null; if (m && other) showConfirm('אישור קיזוז לפריט', (m.byPrice ? m.qty + ' × ' + m.name + ' מתקזזים מול ' + m.qty + ' × ' + m.otherName + ' (אותו מחיר ₪' + fmtMoney(m.price) + ') בתעודת ' : m.qty + ' × ' + m.name + ' מתקזזים מול תעודת ') + new Date(other.timestamp).toLocaleDateString('he-IL') + '. הקיזוז יחול רק על הפריט הזה; כל חוסר או עודף אחר יישאר פתוח לטיפול.', 'אשר קיזוז לפריט', () => applyOffset(id, otherId, productId, otherProductId)); }
+  else if (role === 'rc-offset') { const otherId = t.dataset.other, productId = t.dataset.product, otherProductId = t.dataset.otherProduct || productId; const rc = receipts.find(x => x.id === id); const other = receipts.find(x => x.id === otherId); const m = rc ? findOffsetMatch(rc, otherId, productId, otherProductId) : null; if (m && other) showConfirm('אישור קיזוז לפריט', (m.byPrice ? m.qty + ' × ' + m.name + ' מתקזזים מול ' + m.qty + ' × ' + m.otherName + ' (אותו מחיר ₪' + fmtMoney(m.price) + ') בתעודת ' : m.qty + ' × ' + m.name + ' מתקזזים מול תעודת ') + dDisp(anDocDate(other)) + '. הקיזוז יחול רק על הפריט הזה; כל חוסר או עודף אחר יישאר פתוח לטיפול.', 'אשר קיזוז לפריט', () => applyOffset(id, otherId, productId, otherProductId)); }
   else if (role === 'rc-credit-verify') setReceiptSupplierCreditStatus(id, 'verified');
   else if (role === 'rc-credit-defer') showConfirm('העברת זיכוי לחודש הבא', 'הספק אמר שהזיכוי לא יופיע החודש אלא בחודש הבא? הדרישה לא תיעלם — היא תופיע באימות מרכזת של חודש היעד.', 'העבר לחודש הבא', () => setReceiptSupplierCreditStatus(id, 'deferred'));
   else if (role === 'rc-credit-cancel') setReceiptSupplierCreditStatus(id, 'cancelled');
@@ -27660,7 +27730,7 @@ app.addEventListener('click', (e) => {
   else if (role === 'trash-restore') { const ti = trash.find(x => x.trashId === id); const tiMerge = !!(ti && ti.reason === 'merge-return' && ti.mergeTargetBackup); showConfirm('שחזור מסל המחזור', tiMerge ? 'זו רשומת מיזוג — השחזור יבטל את כל המיזוג: הפריטים יחזרו לתעודת המקור, ותעודת היעד תחזור למצבה שלפני המיזוג.' : 'לשחזר את הרשומה למקום המקורי?', 'שחזר', () => restoreTrashItem(id)); }
   else if (role === 'trash-delete') showConfirm('מחיקה לצמיתות', 'למחוק את הרשומה הזאת לצמיתות מסל המחזור?', 'מחק לצמיתות', () => deleteTrashItem(id));
   else if (role === 'trash-clear') showConfirm('ריקון סל מחזור', 'למחוק לצמיתות את כל מה שנמצא בסל המחזור?', 'רוקן', clearTrash);
-  else if (role === 'del-receipt') { const rc = receipts.find(x => x.id === id); showConfirm('מחיקת תעודה', 'למחוק את התעודה' + (rc ? ' מ-' + new Date(rc.timestamp).toLocaleDateString('he-IL') : '') + '?', 'מחק', () => delReceipt(id)); }
+  else if (role === 'del-receipt') { const rc = receipts.find(x => x.id === id); showConfirm('מחיקת תעודה', 'למחוק את התעודה' + (rc ? ' מ-' + dDisp(anDocDate(rc)) : '') + '?', 'מחק', () => delReceipt(id)); }
   else if (role === 'clear-receipts') showConfirm('ניקוי תעודות', 'למחוק את כל תעודות הקליטה? יישמר גיבוי בסל מחזור.', 'מחק הכל', () => clearAllDocs('receipts'));
   } finally { if (reconcileData && receiptReconcileSession === receiptDraftId) saveReceiptDraft(); }
 });
