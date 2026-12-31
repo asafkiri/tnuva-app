@@ -850,7 +850,7 @@ let receiptDupConfirmed = false; // אישור שמירה למרות חשד לכ
 const RECEIPT_DRAFT_KEY = 'tn_receipt_draft';
 let receivingDigitsMissTimer = null;
 let receivingDigitsMissNotified = '';
-const APP_VERSION = '186'; // בחירת אחוז או מחיר בשורת מבצע סותרת
+const APP_VERSION = '187'; // סריקה שמורה והמלצה לפי קבוצת המבצע
 // v158: תווית הגרסה בגיבויים וביומן הפעולות נגזרת מ-APP_VERSION. עד כאן היא הייתה קבועה ('v150_code_agreement') ונשארה
 // מאחור שמונה גרסאות — הגיבוי של 10.11 אמר 150 בעוד המסך אמר 157.
 const APP_VERSION_LABEL = 'v' + APP_VERSION;
@@ -909,6 +909,7 @@ let promos = [], promoEdit = null, promoSearch = ''; // מבצעי סל
 // נחתם בתוך כל תעודה — כך שסיכום של חודש ישן אינו תלוי בקיום המבצע.
 let promoArchive = [], promoHistoryReady = false, promoHistoryError = '';
 let promoMaintenancePromise = null, promoMaintenanceDay = '', promoHistoryImporting = false;
+let promoProductsLoaded = false;
 const promoHistoryLoaded = { promos: false, archive: false, receipts: false };
 const promoSnapshotPending = new Set();
 let promoType = 'receipt'; // סוג מבצע בעורך: 'receipt' (בתעודה) | 'monthEnd' (מרכזת)
@@ -2613,6 +2614,7 @@ function startListeners() {
     const arr = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     arr.sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
     products = arr;
+    promoProductsLoaded = true;
     if (productEditorScanReturn || !$('prodModal').classList.contains('hidden')) syncProductBarcodeDuplicate(false);
     let changed = false;
     const repainted = [];
@@ -23610,7 +23612,68 @@ function updatePromoHint() {
 // מוצר חסר נפתח בעורך המוצר הרגיל כשרק שם/ברקוד/מחיר ממולאים מראש —
 // כל שאר ההגדרות ידניות, לפי בקשתו. בסוף: מסך סיכום, ורק לחיצה על
 // "פתח את כל המבצעים" יוצרת אותם — עם התאריכים מהדף.
-let promoImport = null; // { stage: 'reading'|'wizard'|'summary', sheet, missing, error }
+// Keep the readout on this device, without the PDF, access tokens or catalog.
+const PROMO_IMPORT_KEY = 'tn_promo_import_v1_' + appId;
+let promoImport = promoImportRestore();
+function promoImportRestore() {
+  const saved = readLocalJson(PROMO_IMPORT_KEY, null);
+  if (!saved || saved.v !== 1) return null;
+  // Never send a paid request from a restore. The local reading remains
+  // available even if the process closed while waiting for the second read.
+  if (saved.parsed && Array.isArray(saved.parsed.rows) && Array.isArray(saved.parsed.lines) &&
+      Array.isArray(saved.parsed.problems) && Array.isArray(saved.parsed.sourceRows)) {
+    return { stage:'interrupted', parsed:saved.parsed, missing:[], restored:true };
+  }
+  const st = saved.draft, sheet = st && st.sheet;
+  if (!sheet || !['summary','wizard','matching'].includes(st.stage) || !Array.isArray(st.missing) ||
+      !Array.isArray(sheet.rows) || !Array.isArray(sheet.groups) || !sheet.rows.length ||
+      sheet.rows.some(r => !r || !(r.list > 0) || !(r.pct > 0 && r.pct < 100) || !(r.promo > 0)) ||
+      sheet.groups.some(g => !g || !(g.discountPct > 0 && g.discountPct < 100) || !Array.isArray(g.products) || !Array.isArray(g.productIds)) ||
+      st.missing.some(m => !m || typeof m !== 'object') || (st.stage !== 'summary' && !st.missing.some(m => !m.done))) return null;
+  // Reconnect the buttons to the original row objects after the JSON round trip.
+  if (st.stage === 'summary') sheet.choices = sheet.rows.filter(r => r.needsChoice && !r.skipped);
+  return { ...st, busy:false, restored:true, creatingRowKey:null };
+}
+function promoImportPersist(parsed) {
+  const st = promoImport;
+  if (!st || (!parsed && !st.sheet)) return;
+  try {
+    const value = parsed ? {v:1, parsed} : {v:1, draft:{
+      stage:st.stage, sheet:{ ...st.sheet, choices:undefined }, missing:st.missing,
+      source:st.source, audit:st.audit, unresolved:st.unresolved, locked:!!st.locked, nameQuery:st.nameQuery || ''
+    }};
+    localStorage.setItem(PROMO_IMPORT_KEY, JSON.stringify(value));
+    st.storageError = false;
+  } catch (e) {
+    if (!st.storageError) showToast('שמירת הסריקה במכשיר נכשלה. השאר את האפליקציה פתוחה', null, null, 4500);
+    st.storageError = true;
+  }
+}
+function promoImportForget() {
+  if (promoImport && promoImport.busy) return;
+  try { localStorage.removeItem(PROMO_IMPORT_KEY); }
+  catch (e) { showToast('לא ניתן למחוק את הסריקה השמורה במכשיר', null, null, 3500); }
+  promoImport = null;
+  if (currentView === 'promos') renderPromos();
+}
+function promoImportDiscard() {
+  const st = promoImport;
+  if (!st || st.busy || st.stage === 'reading') return;
+  showConfirm('למחוק את הסריקה?', 'הבחירות בייבוא הזה יימחקו מהמכשיר. מבצעים שכבר נפתחו יישארו.', 'מחק סריקה',
+    () => { if (promoImport === st) promoImportForget(); });
+}
+function promoImportWaiting(st) {
+  return st && st.restored && (!promoHistoryLoaded.promos || (!promoProductsLoaded && !products.length));
+}
+function promoImportStatusHtml(st) {
+  if (!st || !st.sheet) return '';
+  const msg = st.storageError ? 'הסריקה לא נשמרה. השאר את האפליקציה פתוחה.'
+    : st.restored ? 'חזרת לסריקה השמורה במכשיר' : 'הסריקה והבחירות שמורות במכשיר';
+  return '<div class="flex items-center justify-between gap-2 mb-2 rounded-xl p-2 text-sm font-bold ' +
+    (st.storageError ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800') + '">' +
+    '<span>' + msg + '</span><button type="button" data-role="promo-import-discard" class="btn-tap shrink-0 min-h-[44px] text-xs text-slate-600 px-2"' +
+    (st.busy ? ' disabled' : '') + '>מחק סריקה</button></div>';
+}
 
 function promoImportMatch(sheet) {
   const missing = [];
@@ -23875,6 +23938,39 @@ function tnvParsePromoRow(parts){
            name: tnvFixName(nameToks), note: note || '' };
 }
 
+// Compare the original band before the discount split. Using the selected
+// groups would let a manual decision become evidence for itself or another row.
+function tnvPromoRecommendation(rows, row, catalog) {
+  const index = rows.indexOf(row);
+  if (index < 0 || !row.needsChoice || !row.sourceLine || !row.pricePct || row.gp !== row.list) return null;
+  const current = r => {
+    const p = catalog.get(r.productId);
+    return p && !p.hidden && Number(p.price) === r.list && r.gp === r.list &&
+      (r.byName || (r.bc && normalizeBarcode(p.barcode) === r.bc));
+  };
+  if (!current(row)) return null;
+  const colors = r => (r.colors || []).slice().sort().join('|');
+  const band = colors(row), peers = new Set();
+  const pctPrice = tnvR2(discountedUnitPrice(row.list, row.pct));
+  if (pctPrice === row.promo) return null;
+  let choice = null;
+  for (const step of [-1, 1]) {
+    for (let i = index + step; i >= 0 && i < rows.length; i += step) {
+      const other = rows[i];
+      if (other.sourceLine !== row.sourceLine + (i - index) || colors(other) !== band ||
+          other.effStart !== row.effStart || other.effEnd !== row.effEnd || other.minUnits !== row.minUnits) break;
+      if (other.skipped || other.needsChoice || other.productId === row.productId || other.list !== row.list) continue;
+      if (!current(other) || tnvR2(discountedUnitPrice(other.list, other.pct)) !== other.promo) return null;
+      const match = other.promo === pctPrice && other.pct === row.pct ? 'pct'
+        : other.promo === row.promo && other.pct === row.pricePct ? 'price' : null;
+      if (!match || (choice && match !== choice)) return null;
+      choice = match;
+      peers.add(other.productId);
+    }
+  }
+  return peers.size >= 2 ? { choice, count:peers.size, price:choice === 'pct' ? pctPrice : row.promo } : null;
+}
+
 function tnvGroupRows(rows){
   const count={};
   rows.forEach(r=>{ r.colors = Array.isArray(r.colors) ? r.colors : []; r.colors.forEach(c=>{ count[c]=(count[c]||0)+1; }); });
@@ -24052,7 +24148,7 @@ async function promoImportAiRead(parsed){
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
     body: JSON.stringify({ mode: 'promoSheet', sheet: { title: parsed.title, lines: parsed.lines,
       ...(parsed.needsCatalog ? { catalog: products.map(p => ({ id: p.id, name: p.name, price: Number(p.price) > 0 ? Number(p.price) : null })) } : {}) } })
-  });
+  }, 0); // This endpoint has no resume key. A transport retry could charge twice.
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.ok) {
     const code = payload.error || '';
@@ -24217,29 +24313,35 @@ function tnvVerifyAiSheet(ai, parsed, issues = tnvPromoDiscrepancies(parsed)){
   return { ok: true, validFrom: from, validTo: to, rows, choices, rejected, conflicts,
            notes: notes, warnings: (Array.isArray(ai.warnings) ? ai.warnings : []).slice(0, 8) };
 }
-async function promoImportStart(files) {
-  if (!files || !files.length || (promoImport && (promoImport.busy || promoImport.stage === 'reading'))) return;
+async function promoImportParseFile(files, priceOf) {
+  const list = Array.from(files);
+  const pdfFile = list.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
+  if (!pdfFile) throw new Error('בתנובה דף הפעילות מגיע כקובץ PDF — בחר את הקובץ עצמו (לא צילום). קריאת צילומי נייר תתווסף בשלב 2.');
+  if (pdfFile.size > 15 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מדי (מעל 15MB) — ודא שזה קובץ דף הפעילות המקורי');
+  const pdfjs = await tnvLoadPdfjs();
+  const bytes = await promoImportFileArrayBuffer(pdfFile);
+  return tnvParsePromoSheet(pdfjs, bytes, priceOf);
+}
+async function promoImportStart(files, resumeMode) {
+  const paused = promoImport && promoImport.stage === 'interrupted' ? promoImport : null;
+  if (paused) {
+    if (!['local','retry'].includes(resumeMode) || promoImportWaiting(paused)) return;
+  } else if (!files || !files.length || (promoImport && promoImport.stage !== 'error')) return;
   if (!auth || !auth.currentUser) { showToast('עדיין אין חיבור מאובטח — המתן רגע ונסה שוב', null, null, 3000); return; }
-  promoImport = { stage: 'reading', step: 'local', sheet: null, missing: [], error: '' };
+  promoImport = { stage:'reading', step:'local', sheet:null, missing:[], error:'' };
   renderPromos();
+  let parsed;
   try {
-    // v2 תנובה: הדף של שקל ראשון הוא PDF דיגיטלי — נקרא מקומית בטלפון,
-    // בלי שרת ובלי AI. דטרמיניסטי: אותו קובץ ייתן תמיד את אותה תוצאה.
-    const list = Array.from(files);
-    const pdfFile = list.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''));
-    if (!pdfFile) throw new Error('בתנובה דף הפעילות מגיע כקובץ PDF — בחר את הקובץ עצמו (לא צילום). קריאת צילומי נייר תתווסף בשלב 2.');
-    if (pdfFile.size > 15 * 1024 * 1024) throw new Error('קובץ ה-PDF גדול מדי (מעל 15MB) — ודא שזה קובץ דף הפעילות המקורי');
-    const pdfjs = await tnvLoadPdfjs();
-    const bytes = await promoImportFileArrayBuffer(pdfFile);
-    const priceOf = function(bc){ const m = findProductByBarcode(bc, null); const v = m ? Number(m.price) : 0; return v > 0 ? v : null; };
-    const parsed = await tnvParsePromoSheet(pdfjs, bytes, priceOf);
+    const priceOf = bc => Number(findProductByBarcode(bc, null)?.price) || null;
+    parsed = paused ? paused.parsed : await promoImportParseFile(files, priceOf);
     const issues = tnvPromoDiscrepancies(parsed);
     let source = 'local', audit = null, choices = [];
     let validFrom = parsed.validFrom, validTo = parsed.validTo;
     let rows = (parsed.rows || []).map(r => Object.assign({}, r, { effStart: parsed.validFrom, effEnd: parsed.validTo, minUnits: 1, datedNote: false }));
     // v13: ההסלמה. כל דבר שהקריאה המקומית לא הבינה — שורה שלא נפענחה, הערה
     // בשולי שורה, ברקוד פגום — מעביר את הדף כולו לקריאה חוזרת ב-AI.
-    if (parsed.problems.length) {
+    if (parsed.problems.length && resumeMode !== 'local') {
+      promoImportPersist(parsed);
       promoImport.step = 'ai';
       if (currentView === 'promos') renderPromos();
       try {
@@ -24290,6 +24392,7 @@ async function promoImportStart(files) {
       (parsed.notes || []).forEach(n => { if (!aiNoted.has(n.bc)) unresolved.push('הערה בדף שהקריאה החוזרת לא התייחסה אליה (' + n.bc + '): "' + n.note + '"'); });
     }
     if (audit && audit.error) unresolved.push(audit.error);
+    if (resumeMode === 'local') unresolved.push('הקריאה החוזרת נקטעה. בסיכום מופיעות רק השורות שהמכשיר הצליח לקרוא.');
     const sheet = { validFrom: validFrom, validTo: validTo, rows, groups: tnvBuildGroups(rows) };
     // v3: שמות מהמאגר — pdf.js מחזיר עברית בסדר לוגי (בשונה מכלי הבדיקה),
     // ותיקון-הכיוון הגורף הפך שמות נכונים לג'יבריש. הפתרון המבני: הטקסט מהדף
@@ -24319,9 +24422,13 @@ async function promoImportStart(files) {
     promoImport = { stage: missing.length ? 'wizard' : 'summary', sheet: sheet, missing: missing, error: '',
                     source: source, audit: audit, unresolved: unresolved };
     if (missing.length) promoImportOpenNextMissing();
-    else promoImportPrepareChoices(sheet);
+    else { promoImportPrepareChoices(sheet); promoImportPersist(); }
   } catch (error) {
-    promoImport = { stage: 'error', sheet: null, missing: [], error: (error && error.message) || 'הייבוא נכשל' };
+    const reason = (error && error.message) || 'הייבוא נכשל';
+    if (parsed && parsed.problems.length) {
+      promoImport = { stage:'interrupted', parsed, missing:[], error:reason };
+      promoImportPersist(parsed);
+    } else promoImport = { stage:'error', sheet:null, missing:[], error:reason };
   }
   if (currentView === 'promos') renderPromos();
 }
@@ -24372,15 +24479,19 @@ function promoImportOpenNextMissing() {
     }
     promoImportPrepareChoices(promoImport.sheet);
     promoImport.stage = 'summary';
+    promoImportPersist();
     if (currentView === 'promos') renderPromos();
     return;
   }
   if (next.byName) {
     promoImport.stage = 'matching'; promoImport.nameQuery = '';
+    promoImportPersist();
     if (currentView === 'promos') renderPromos();
     return;
   }
   promoImport.stage = 'wizard';
+  promoImportPersist();
+  if (currentView !== 'promos') return;
   openProdModal(null, false, next.barcode, 'promo_import');
   $('prod_name').value = next.name || '';
   if (Number(next.price) > 0) $('prod_price').value = next.price;
@@ -24501,15 +24612,18 @@ function promoImportRebuildChoices(sheet) {
 }
 function promoImportChoose(index, choice) {
   const st = promoImport;
-  if (!st || st.stage !== 'summary' || st.busy || st.locked || !['pct','price','skip'].includes(choice)) return;
+  if (!st || promoImportWaiting(st) || st.stage !== 'summary' || st.busy || st.locked || !['pct','price','skip'].includes(choice)) return;
   const row = st.sheet.choices && st.sheet.choices[index];
   if (!row || (choice !== 'skip' && !(row.gp > 0)) || (choice === 'price' && !row.pricePct)) return;
   row.choice = choice;
   promoImportRebuildChoices(st.sheet);
+  promoImportPersist();
   if (currentView === 'promos') renderPromos();
 }
 function promoImportChoicesHtml(st) {
+  const catalog = new Map(products.map(p => [p.id, p]));
   return (st.sheet.choices || []).map((row, index) => {
+    const suggestion = tnvPromoRecommendation(st.sheet.rows, row, catalog);
     const button = (key, label, detail, unavailable) => {
       const selected = row.choice === key;
       const style = selected ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
@@ -24529,6 +24643,8 @@ function promoImportChoicesHtml(st) {
       '<div class="font-black text-slate-900 mt-1">' + htmlEscape(row.name) + '</div>' +
       '<div class="text-xs font-bold text-slate-600 mb-2">מחירון בדף ' + money(row.list) +
         (row.gp !== row.list ? ' · במאגר ' + money(row.gp) : '') + (row.bc ? ' · <bdi>' + htmlEscape(row.bc) + '</bdi>' : '') + '</div>' +
+      (suggestion ? '<div data-promo-recommendation="' + suggestion.choice + '" class="rounded-lg bg-blue-50 text-blue-900 font-bold text-sm p-2 mb-2">' +
+        '<strong>מומלץ לבחור ב־' + money(suggestion.price) + '</strong> כמו ב־' + suggestion.count + ' מוצרים נוספים באותה קבוצה.</div>' : '') +
       '<div class="grid grid-cols-2 gap-2">' +
         button('pct', 'לפי אחוז ההנחה', '<bdi>' + row.pct + '%</bdi> · ' + money(pctPrice), !(row.gp > 0)) +
         button('price', 'לפי מחיר המבצע', money(row.promo) + (row.pricePct ? ' · <bdi>' + row.pricePct + '%</bdi>' : ''), !row.pricePct) +
@@ -24548,16 +24664,17 @@ function promoImportLinks(group, existing) {
   return [...new Set(group.products.filter(i => i.manualChoice && i.productId && !existing.productIds.includes(i.productId)).map(i => i.productId))];
 }
 function promoImportToggleGroup(index) {
-  if (!promoImport || promoImport.stage !== 'summary' || promoImport.busy) return;
+  if (!promoImport || promoImport.stage !== 'summary' || promoImport.busy || promoImportWaiting(promoImport)) return;
   const group = promoImport.sheet.groups[index];
   if (!group || group.created) return;
   const existing = promoImportExistingPromo(group, promoImport.sheet);
   if (existing && !promoImportLinks(group, existing).length) return;
   group.excluded = !group.excluded;
+  promoImportPersist();
   if (currentView === 'promos') renderPromos();
 }
 async function promoImportCreateAll() {
-  if (!promoImport || promoImport.stage !== 'summary' || promoImport.busy) return;
+  if (!promoImport || promoImport.stage !== 'summary' || promoImport.busy || promoImportWaiting(promoImport)) return;
   const sheet = promoImport.sheet;
   if ((sheet.choices || []).some(r => !r.choice)) {
     showToast('בחר לפי מה להוסיף כל מוצר או דלג עליו', null, null, 3000); return;
@@ -24579,6 +24696,12 @@ async function promoImportCreateAll() {
   }
   promoImport.busy = true;
   promoImport.locked = true;
+  // Persist stable document IDs before any write: if the phone closes between
+  // the cloud write and its acknowledgement, a retry targets the same record.
+  for (const group of selectedGroups) {
+    if (!group.operationId && !group.created) group.operationId = makeOperationId('promo');
+  }
+  promoImportPersist();
   renderPromos();
   let created = 0, linked = 0, skipped = sheet.groups.length - selectedGroups.length, failed = 0;
   for (const group of selectedGroups) {
@@ -24600,7 +24723,7 @@ async function promoImportCreateAll() {
       continue;
     }
     const dates = promoImportGroupDates(group, sheet);
-    const newId = makeOperationId('promo');
+    const newId = group.operationId;
     const data = {
       name: group.name || ('מבצע ' + group.discountPct + '%'),
       pct: r2(group.discountPct),
@@ -24614,19 +24737,27 @@ async function promoImportCreateAll() {
       operationId: newId
     };
     const saved = await runCloudTask('create promo', { op: 'set', path: dataPath('promos', newId), data, operationId: newId });
-    if (saved) { created++; group.created = true; } else failed++;
+    if (saved) { created++; group.created = true; promoImportPersist(); } else failed++;
   }
   promoImport.busy = false;
   const linkResult = linked === 1 ? 'המוצר נוסף למבצע הקיים' : linked + ' מוצרים נוספו למבצעים קיימים';
   const result = !created && linked ? linkResult : created + ' מבצעים נפתחו' + (linked ? ' · ' + linkResult : '');
-  if (failed) { showToast(result + ' · ' + failed + ' נכשלו — נסה שוב', null, null, 3600); renderPromos(); return; }
+  if (failed) { showToast(result + ' · ' + failed + ' נכשלו — נסה שוב', null, null, 3600); if (currentView === 'promos') renderPromos(); return; }
   showToast(result + (skipped ? ' · ' + skipped + ' דולגו (קיימים או ריקים)' : ''), null, null, 3200);
-  promoImport = null;
-  renderPromos();
+  promoImportForget();
 }
 function promoImportHtml() {
   if (!promoImport) return '';
   const st = promoImport;
+  if (promoImportWaiting(st)) return '<div class="rounded-xl bg-blue-50 p-3 mb-3 text-sm font-bold text-blue-900">הסריקה שמורה במכשיר. ממתין לטעינת המוצרים והמבצעים…</div>';
+  if (st.stage === 'interrupted') {
+    return '<div class="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 mb-3">' +
+      '<div class="font-black text-amber-900">הקריאה החוזרת לא הושלמה</div>' +
+      '<div class="text-sm text-slate-700 mt-1">' + htmlEscape(st.error || 'אפשר להמשיך ממה שנקרא במכשיר. חלק מהשורות עשויות לדרוש בדיקה.') + '</div>' +
+      '<button data-role="promo-import-local" class="btn-tap w-full rounded-xl bg-blue-600 text-white p-3 font-black mt-2">המשך ללא סריקה בתשלום</button>' +
+      '<button data-role="promo-import-retry" class="btn-tap w-full rounded-xl bg-white border border-slate-300 py-3 text-sm font-bold mt-2">סריקה חוזרת בתשלום</button>' +
+      '<button data-role="promo-import-discard" class="btn-tap w-full text-slate-600 py-3 text-xs font-bold">מחק סריקה</button></div>';
+  }
   if (st.stage === 'reading') {
     const what = st.step === 'ai'
       ? 'משהו בדף לא היה ברור — קורא את הדף שוב…'
@@ -24641,7 +24772,7 @@ function promoImportHtml() {
     const left = st.missing.filter(m => !m.done).length;
     return '<div class="rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 mb-3"><div class="font-black text-amber-900 text-sm"><i class="fa-solid fa-box-open ml-1"></i>נשארו ' + left + ' מוצרים מהדף לפתוח במאגר</div>' +
       '<button data-role="promo-import-next" class="btn-tap w-full bg-amber-500 text-white rounded-xl py-2.5 font-black text-sm mt-2">המשך לפתיחת המוצר הבא</button>' +
-      '<button data-role="promo-import-close" class="btn-tap w-full bg-white border border-slate-300 text-slate-600 rounded-xl py-2 font-black text-xs mt-2">בטל ייבוא</button></div>';
+      '<button data-role="promo-import-discard" class="btn-tap w-full bg-white border border-slate-300 text-slate-600 rounded-xl py-2 font-black text-xs mt-2">בטל ייבוא</button></div>';
   }
   if (st.stage === 'matching') {
     const next = st.missing.find(m => !m.done);
@@ -24655,7 +24786,7 @@ function promoImportHtml() {
       '<button data-role="promo-import-name-create" class="btn-tap w-full rounded-xl bg-blue-600 text-white p-3 font-bold mb-2">הוסף מוצר חדש למאגר ושייך למבצע</button>' +
       '<div class="text-xs text-slate-500 mb-2">בהוספת מוצר חדש יש לסרוק או להזין את הברקוד מהאריזה.</div>' +
       '<button data-role="promo-import-name-skip" class="btn-tap w-full rounded-xl border border-slate-300 bg-white p-3 font-bold">לא להוסיף את המוצר למבצע</button>' +
-      '<button data-role="promo-import-close" class="btn-tap w-full text-slate-600 py-2 mt-1 text-sm">בטל ייבוא</button></div>';
+      '<button data-role="promo-import-discard" class="btn-tap w-full text-slate-600 py-2 mt-1 text-sm">בטל ייבוא</button></div>';
   }
   const sheet = st.sheet;
   const mismatches = promoImportPriceMismatches(sheet);
@@ -24719,9 +24850,10 @@ function promoImportHtml() {
       (st.busy ? '<i class="fa-solid fa-spinner fa-spin"></i> שומר…' : pending ? 'יש לבחור אחוז או מחיר, או לדלג על המוצר'
         : linkCount ? (selectedCount ? 'פתח ' + selectedCount + ' מבצעים והוסף ' : 'הוסף ') + (linkCount === 1 ? 'מוצר למבצע קיים' : linkCount + ' מוצרים למבצעים קיימים')
         : selectedCount ? '<i class="fa-solid fa-check-double"></i> פתח ' + selectedCount + ' מבצעים שנבחרו' : 'אין מבצעים שנבחרו להוספה') + '</button>' +
-    '<button data-role="promo-import-close" class="btn-tap w-full bg-white border border-slate-300 text-slate-600 rounded-xl py-2 font-black text-xs mt-2">בטל</button></div>';
+    '<button data-role="promo-import-discard" class="btn-tap w-full bg-white border border-slate-300 text-slate-600 rounded-xl py-2 font-black text-xs mt-2">בטל ייבוא</button></div>';
 }
 function promoImportPick() {
+  if (promoImport && promoImport.stage !== 'error') return;
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.pdf,application/pdf';
@@ -24928,7 +25060,8 @@ function renderPromos() {
   const day = todayStr();
   const head = '<div class="flex items-center justify-between px-1 py-1 mb-2"><h2 class="font-black text-2xl text-slate-800">מבצעים</h2></div>' +
     '<button data-role="promo-new" class="btn-tap w-full bg-rose-600 text-white rounded-2xl py-3.5 font-black text-base flex items-center justify-center gap-2 mb-2"><i class="fa-solid fa-plus"></i> מבצע חדש</button>' +
-    '<button data-role="promo-import" class="btn-tap w-full bg-white border-2 border-violet-300 text-violet-700 rounded-2xl py-3 font-black text-sm flex items-center justify-center gap-2 mb-2"><i class="fa-solid fa-file-import"></i> ייבוא מבצעים מדף הפעילות</button>' +
+    (promoImport && promoImport.stage !== 'error' ? promoImportStatusHtml(promoImport) :
+      '<button data-role="promo-import" class="btn-tap w-full bg-white border-2 border-violet-300 text-violet-700 rounded-2xl py-3 font-black text-sm flex items-center justify-center gap-2 mb-2"><i class="fa-solid fa-file-import"></i> ייבוא מבצעים מדף הפעילות</button>') +
     (promos.length ? '<button data-role="sign-start" class="btn-tap w-full bg-white border-2 border-rose-200 text-rose-700 rounded-2xl py-3 font-black text-sm flex items-center justify-center gap-2 mb-2"><i class="fa-solid fa-print"></i> הכן שלט למבצעים</button>' : '') +
     '<button data-role="sign-start-internal" class="btn-tap w-full bg-white border-2 border-amber-300 text-amber-700 rounded-2xl py-3 font-black text-sm flex items-center justify-center gap-2 mb-3"><i class="fa-solid fa-tag"></i> שלט למבצע פנימי של החנות</button>' +
     promoImportHtml() + promoArchiveHtml();
@@ -27161,6 +27294,7 @@ app.addEventListener('input', (e) => {
   const role = t.getAttribute && t.getAttribute('data-role');
   if (role === 'promo-import-name-search' && promoImport && promoImport.stage === 'matching') {
     promoImport.nameQuery = t.value;
+    promoImportPersist();
     const next = promoImport.missing.find(m => !m.done);
     const box = $('promoNameOptions');
     if (next && box) box.innerHTML = promoImportNameOptionsHtml(next, t.value);
@@ -27513,7 +27647,15 @@ app.addEventListener('click', (e) => {
   if (role === 'promo-import-choice') { promoImportChoose(Number(id), t.dataset.choice); return; }
   if (role === 'promo-import-group-toggle') { promoImportToggleGroup(Number(id)); return; }
   if (role === 'promo-import-create') { promoImportCreateAll(); return; }
-  if (role === 'promo-import-close') { if (promoImport && promoImport.busy) return; promoImport = null; renderPromos(); return; }
+  if (role === 'promo-import-local') { promoImportStart(null,'local'); return; }
+  if (role === 'promo-import-retry') {
+    const st = promoImport;
+    if (st && st.stage === 'interrupted') showConfirm('לסרוק שוב?', 'הקריאה החוזרת כרוכה בתשלום נוסף.', 'סרוק שוב',
+      () => { if (promoImport === st) promoImportStart(null,'retry'); });
+    return;
+  }
+  if (role === 'promo-import-discard') { promoImportDiscard(); return; }
+  if (role === 'promo-import-close') { promoImportForget(); return; }
   if (role === 'ai-analyze-copy') { const text = aiAnalyzeClaimsPlainText(); if (!text) return; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => showToast('הטענות הועתקו', null, null, 2200)).catch(() => showToast('ההעתקה נכשלה', null, null, 2200)); else showToast('ההעתקה אינה נתמכת בדפדפן הזה', null, null, 2600); return; }
   if (role === 'ai-rescan') { resetAiInvoiceScan(true); rcStep = 'ai'; renderReconcile(); return; } // force: בקשה מפורשת לסרוק מחדש
   if (role === 'ai-create-missing-promo') { aiCreateMissingPromo(id); return; }
