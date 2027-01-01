@@ -257,6 +257,6 @@ test('7. הכרטיס שמעל המצלמה — בלי "בטל סימון"; אח
 
 test('8. הגרסה (177: מוצר לא מזוהה), כולל ההערה ב-service worker', () => {
   const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /const APP_VERSION = '187'/);
-  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 187 — /);
+  assert.match(html, /const APP_VERSION = '188'/);
+  assert.match(fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /^\/\/ גרסה 188 — /);
 });
